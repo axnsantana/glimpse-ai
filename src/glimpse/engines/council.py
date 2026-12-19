@@ -121,9 +121,13 @@ class CouncilEngine:
 
     def overhead_text(self, page: PageContext) -> str:
         """The largest fixed text of any role. reserved_tokens covers the draft and critique."""
+        page = page.read_only()
         return max((role.overhead_text(page) for role in (self.actor, self.critic, self.mediator)), key=len)
 
     async def respond(self, messages: list[Message], page: PageContext) -> AsyncIterator[EngineEvent]:
+        # The council only reads in this version: an action the actor took could not be undone if the
+        # critic then rejected the draft.
+        page = page.read_only()
         history, question = messages[:-1], messages[-1].content
         totals = _Totals()
         actor_sent = [*history, Message('user', user_turn(page, question))]

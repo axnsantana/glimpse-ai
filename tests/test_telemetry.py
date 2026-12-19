@@ -496,3 +496,35 @@ async def test_a_context_variable_set_by_an_engine_survives_its_yields():
     session = ChatSession(as_engine(engine), GlimpseConfig(), capture, lambda turn: None)
     await asyncio.wait_for(session.ask('Q'), 10)
     assert session.turns[-1].text == 'aset'
+
+
+async def test_an_approved_action_is_traced_as_a_tool_call():
+    """Action-specific attributes come later. For now an action is an execute_tool span, like a read tool."""
+    traces = Traces()
+
+    @glimpse.action
+    def flag(order_id: str) -> str:
+        """Flag one order."""
+        return 'Flagged.'
+
+    provider = ScriptedProvider(
+        [RoundResult(tool_calls=[ToolCall('t1', 'flag', {'order_id': 'SO-7'})])],
+        [TextMessageContent('Done.'), RoundResult()],
+    )
+
+    async def capture():
+        return canary_page()
+
+    session = ChatSession(as_engine(direct_engine(provider)),
+                          GlimpseConfig(actions=(flag,), telemetry=traces.settings()), capture, lambda turn: None)
+    task = session.ask('Flag SO-7')
+    for _ in range(500):
+        if session.turns and session.turns[-1].approval:
+            break
+        await asyncio.sleep(0.01)
+    session.resolve_approval(session.turns[-1].approval['id'], True)
+    await asyncio.wait_for(task, 10)
+    assert session.turns[-1].status == 'done', session.turns[-1].error
+    (span,) = traces.named('execute_tool flag')
+    assert span.parent.span_id == traces.root().context.span_id
+    assert 'SO-7' not in traces.everything_recorded()

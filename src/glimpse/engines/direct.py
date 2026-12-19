@@ -7,7 +7,6 @@ format and transcript.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import time
@@ -29,7 +28,7 @@ from ..events import (
     usage_event,
 )
 from ..page import PageContext
-from ..prompt import DEFAULT_SYSTEM_PROMPT, tool_result_block, user_turn
+from ..prompt import default_system_prompt, tool_result_block, user_turn
 from ..tokens import estimate_tokens, truncate_to_tokens
 from ..tools import Tool, ToolInputError
 
@@ -207,7 +206,7 @@ class DirectEngine:
         """The system prompt this engine sends for a page."""
         if callable(self.system_prompt):
             return self.system_prompt(page)
-        return DEFAULT_SYSTEM_PROMPT if self.system_prompt is None else self.system_prompt
+        return default_system_prompt(page) if self.system_prompt is None else self.system_prompt
 
     def overhead_text(self, page: PageContext) -> str:
         """What this engine adds to each request, so the budget can count it."""
@@ -245,7 +244,10 @@ class DirectEngine:
 async def tool_loop(provider: Provider, system: str, sent: list[Message], page: PageContext, *,
                     max_tool_rounds: int, model: str, trace_parent: Any = None, max_output_tokens: int = 0,
                     effort: str = '') -> AsyncIterator[EngineEvent]:
-    """Call the model, run the tools it asks for, and repeat, within the round limit and the budget."""
+    """Call the model, run the tools it asks for, and repeat, within the round limit and the budget.
+
+    Actions among the tools ask the user themselves when their level requires it.
+    """
     tools = page.tools
     by_name = {tool.name: tool for tool in tools}
     conversation = provider.conversation(system, sent, tools)
@@ -333,7 +335,7 @@ async def run_tool(tools: dict[str, Tool], call: ToolCall) -> tuple[str, bool]:
     if call.arguments is None:
         return json.dumps({'INVALID_JSON': call.raw}), True
     try:
-        # Tables can be large, and this keeps the event loop free.
-        return await asyncio.to_thread(tool, call.arguments), False
+        # Read tools run in a worker thread, as tables can be large. Actions run on the event loop.
+        return await tool.run(call.arguments), False
     except ToolInputError as error:
         return str(error), True

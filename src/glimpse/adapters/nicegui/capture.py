@@ -147,7 +147,7 @@ class Walker:
             contains = self._contains(element)
             self._add(ElementSnapshot(
                 id=f'section-{element.id}', kind='section', label=title, hidden_reason=reason, section=section,
-                description=f'Contains {contains}.' if contains else '', dom_id=element.html_id,
+                description=f'Contains {contains}.' if contains else '', dom_id=element.html_id, handle=element.id,
             ))
         self._path.pop()
 
@@ -175,7 +175,7 @@ class Walker:
         extractor = next((extractors.REGISTRY[name] for name in names if name in extractors.REGISTRY), None)
         snapshot = extractor.function(element, self) if extractor else None
         if snapshot is None and meta:
-            snapshot = ElementSnapshot(id=f'section-{element.id}', kind='section', dom_id=element.html_id)
+            snapshot = ElementSnapshot(id=f'section-{element.id}', kind='section', dom_id=element.html_id, handle=element.id)
         if snapshot is not None:
             snapshot.section = section
             self._apply_meta(snapshot, meta)
