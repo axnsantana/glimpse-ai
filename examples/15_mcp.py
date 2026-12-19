@@ -67,8 +67,11 @@ def dashboard() -> None:
         if row is None:
             raise glimpse.ActionError(f'There is no order {order}.')
         # Changing the grid's options redraws it, which clears its filters and sort, so keep them for restore_view.
-        kept['filters'] = await grid.run_grid_method('getFilterModel')
-        kept['columns'] = await grid.run_grid_method('getColumnState')
+        try:
+            kept.update(filters=await grid.run_grid_method('getFilterModel'),
+                        columns=await grid.run_grid_method('getColumnState'))
+        except TimeoutError:
+            kept.clear()  # No browser answered, so there is no view to keep.
         row['flagged'] = reason
         grid.options['rowData'] = orders
         grid.update()
