@@ -80,6 +80,7 @@ METRIC_AGENT_INFERENCE_CALLS = 'gen_ai.invoke_agent.inference_calls'
 METRIC_AGENT_TOOL_CALLS = 'gen_ai.invoke_agent.tool_calls'
 METRIC_LIMIT_REACHED = 'glimpse.session.limit_reached'
 METRIC_COST = 'glimpse.cost'
+METRIC_ACTIONS = 'glimpse.actions'
 
 # The official instrumentations that make Glimpse's own model spans redundant, by provider SDK.
 _INSTRUMENTORS = (
@@ -201,6 +202,8 @@ class _Metrics:
         self.limit_reached = meter.create_counter(METRIC_LIMIT_REACHED, unit='{question}',
                                                   description='Questions refused because a session limit was reached.')
         self.cost = meter.create_counter(METRIC_COST, unit='USD', description='Cost of answers, from pricing=.')
+        self.actions = meter.create_counter(METRIC_ACTIONS, unit='{action}',
+                                            description='Actions the assistant called, by level and outcome.')
 
 
 class SessionTelemetry:
@@ -216,6 +219,8 @@ class SessionTelemetry:
         self.conversation_id = uuid.uuid4().hex
         self.engine_name = _engine_name(engine)
         self.model = str(getattr(engine, 'model', None) or '')
+        self._action_spans: dict[tuple[int, int], Any] = {}
+        """Span contexts of actions that can still be undone, so the undo span can link to them."""
         self.metrics: _Metrics | None = None
         if settings.meter_provider is not False:
             try:
@@ -226,6 +231,35 @@ class SessionTelemetry:
     def limit_reached(self) -> None:
         if self.metrics is not None:
             _safe(self.metrics.limit_reached.add, 1, {AGENT_NAME: self.settings.agent_name})
+
+    def count_action(self, level: str, status: str) -> None:
+        if self.metrics is not None:
+            _safe(self.metrics.actions.add, 1, {AGENT_NAME: self.settings.agent_name, 'glimpse.action.level': level,
+                                                'glimpse.action.status': status})
+
+    def undo_span(self, turn_id: int, index: int, record: Any) -> Any:
+        """A span for the user undoing an action, after its question's trace ended, linked to the action's span."""
+        from opentelemetry import trace
+
+        context = self._action_spans.pop((turn_id, index), None)
+        links = [trace.Link(context)] if context is not None else None
+        attributes = {AGENT_NAME: self.settings.agent_name, CONVERSATION_ID: self.conversation_id,
+                      TOOL_NAME: record.name, 'glimpse.action.level': record.level}
+        span = _safe(self.tracer.start_span, 'glimpse.action.undo', links=links, attributes=attributes)
+        return span if span is not None else trace.INVALID_SPAN
+
+    def undo_done(self, span: Any, record: Any, ok: bool) -> None:
+        if ok:
+            self.count_action(record.level, 'undone')
+        else:
+            _safe(span.set_attribute, ERROR_TYPE, 'undo_failed')
+            _safe(span.set_status, self._status_error())
+        _safe(span.end)
+
+    def _status_error(self) -> Any:
+        from opentelemetry import trace
+
+        return trace.Status(trace.StatusCode.ERROR)
 
     @contextmanager
     def turn(self) -> Iterator[TurnTrace | None]:
@@ -444,6 +478,37 @@ class TurnTrace:
             attributes[TOOL_RESULT] = self.text(result)
         _safe(span.set_attributes, attributes)
         self.end(span, 'tool_error' if is_error else '')
+
+    # Page actions, from the session's action gate. They run inside the tool call's span.
+
+    def _current(self) -> Any:
+        return self._trace.get_current_span()
+
+    def approval_span(self) -> Any:
+        """A span for the time the approval card waits, so it can be told apart from the assistant's own time."""
+        return self.start('glimpse.await_approval', parent=self._current())
+
+    def approval_done(self, span: Any, outcome: str) -> None:
+        _safe(span.set_attribute, 'glimpse.action.approval', outcome)
+        self.end(span)
+
+    def recapture_span(self) -> Any:
+        return self.start('glimpse.capture', {'glimpse.capture.after_action': True}, parent=self._current())
+
+    def action_recorded(self, turn_id: int, index: int, record: Any) -> None:
+        """Describe an action on its tool span, and count it."""
+        span = self._current()
+        _safe(span.set_attributes, {
+            'glimpse.action.level': record.level,
+            'glimpse.action.status': record.status,
+            'glimpse.action.confirmed': record.confirmed,
+            'glimpse.action.undoable': record.undoable,
+        })
+        if record.undoable:
+            context = _safe(span.get_span_context)
+            if context is not None and context.is_valid:
+                self.session._action_spans[(turn_id, index)] = context
+        self.session.count_action(record.level, record.status)
 
     # The council
 
