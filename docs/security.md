@@ -49,7 +49,7 @@ Language models cannot reliably separate instructions from data. A table cell th
 
 ## Page actions
 
-Without `actions=`, the assistant cannot change anything, and everything above holds as it is. With actions, a hijacked model could try to call them, so Glimpse puts these limits in front of every call. The design is in [#22](https://github.com/axnsantana/glimpse-ai/issues/22), and [actions.md](actions.md) has the API.
+Without `actions=` or `view_actions=`, the assistant cannot change anything, and everything above holds as it is. With actions, a hijacked model could try to call them, so Glimpse puts these limits in front of every call. The design is in [#22](https://github.com/axnsantana/glimpse-ai/issues/22), and [actions.md](actions.md) has the API.
 
 | Risk | Defence |
 |---|---|
@@ -58,6 +58,8 @@ Without `actions=`, the assistant cannot change anything, and everything above h
 | A forged or late approval | The session holds the open card and a random id. The browser can only answer that id, once, with allow or deny. Anything else is ignored, and only an explicit allow counts |
 | A card nobody answers | No answer within `approval_timeout` counts as no, and stopping the answer runs nothing |
 | A loop of actions | At most `max_actions_per_answer` per answer |
+| A view action reaching withheld data | The built-in view actions only offer elements and columns that the capture read. Withheld ones are not choices |
+| A misleading change to the view | Every view action is listed under the answer with an Undo button |
 | An engine that skips the approval step | The step lives inside the tool each engine receives, so the direct, ADK and custom engines all go through it. The council does not act at all in this version |
 | More power than intended | An action runs your function with your app's permissions, and Glimpse adds none. `available=` hides an action per user or per state, and is checked again just before it runs. Check permissions inside the function too |
 | Leaking internals | An exception inside an action is logged on the server. The model is only told that it failed, unless you raise `glimpse.ActionError` with a message meant for it |

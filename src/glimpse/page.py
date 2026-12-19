@@ -121,6 +121,8 @@ class ElementSnapshot:
     """The browser element to scroll to when an answer cites this element."""
     reveal: Callable[[], Any] | None = field(default=None, repr=False, compare=False)
     """Brings the element on screen, for example by opening its tab. Set by the adapter when it can."""
+    handle: Any = field(default=None, repr=False, compare=False)
+    """The adapter's own reference to the element, such as its NiceGUI ID, for view actions. Never sent to a model."""
 
 
 @dataclass

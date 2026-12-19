@@ -10,9 +10,15 @@ whether the user is asked first:
 - "change" changes app state, so the user approves it on a card in the panel.
 - "consequential" writes or sends something, so the user always approves it.
 
+With view_actions=True, the assistant can also filter and sort the grid, zoom the
+chart, show or hide a series and open a tab, through built-in actions. These only
+change what the user sees, so they run at once, and each one has an Undo button.
+
 Try this:
 
 1. Ask "Show only EMEA". The region changes at once, and the answer says so.
+   Then ask "Filter amount over 500" and "Zoom the chart to the second half",
+   and click Undo on either.
 2. Ask "Flag SO-1003 for review". A card asks you first. Allow it, and the
    Flagged column changes.
 3. Ask "Email the report to ana@example.com". Nothing happens, because the action
@@ -55,14 +61,22 @@ async def demo_engine(messages: list[glimpse.Message], page: glimpse.PageContext
             return str(error)
         return result.split('\n\n')[0]  # The first paragraph is the action's own result.
 
-    if (region := next((name for name in REGIONS[1:] if name.lower() in question), None)) and 'show' in question:
+    if match := re.search(r'filter (\w+) (over|under|above|below) (\d+)', question):
+        op = 'gt' if match.group(2) in ('over', 'above') else 'lt'
+        yield await call('filter_table', {'element_id': next(e.id for e in page.elements if e.kind == 'table'),
+                                          'column': match.group(1), 'op': op, 'value': int(match.group(3))})
+    elif 'zoom' in question:
+        yield await call('zoom_chart', {'element_id': next(e.id for e in page.elements if e.kind == 'chart'),
+                                        'start': 50, 'end': 100})
+    elif (region := next((name for name in REGIONS[1:] if name.lower() in question), None)) and 'show' in question:
         yield await call('show_region', {'region': region})
     elif match := re.search(r'flag (so-\d+)', question):
         yield await call('flag_order', {'order_id': match.group(1).upper(), 'note': 'Asked in the panel'})
     elif match := re.search(r'email .*?to (\S+@\S+)', question):
         yield await call('email_report', {'to': match.group(1).rstrip('.')})
     else:
-        yield 'This demo understands "Show only EMEA", "Flag SO-1003 for review" and "Email the report to ...".'
+        yield ('This demo understands "Show only EMEA", "Filter amount over 500", "Zoom the chart to the second half", '
+               '"Flag SO-1003 for review" and "Email the report to ...".')
 
 
 @ui.page('/')
@@ -73,6 +87,9 @@ def orders_page() -> None:
         shown = [o for o in orders if region_select.value == 'All' or o['region'] == region_select.value]
         grid.options['rowData'] = shown
         grid.update()
+        chart.options['series'][0]['data'] = [o['amount'] for o in shown]
+        chart.options['xAxis']['data'] = [o['order'] for o in shown]
+        chart.update()
         total.text = f'{len(shown)} orders, {sum(o["amount"] for o in shown):,} k EUR'
 
     ui.label('Orders').classes('text-h4')
@@ -80,11 +97,21 @@ def orders_page() -> None:
         region_select = ui.select(REGIONS, value='All', label='Region', on_change=refresh).classes('w-40')
         total = ui.label().classes('text-h6')
         allow_email = ui.switch('Allow emailing reports', value=False)
-    grid = ui.aggrid({
-        'columnDefs': [{'field': 'order', 'headerName': 'Order'}, {'field': 'region', 'headerName': 'Region'},
-                       {'field': 'amount', 'headerName': 'Amount'}, {'field': 'flagged', 'headerName': 'Flagged'}],
-        'rowData': orders,
-    }).classes('h-80')
+    with ui.row().classes('w-full no-wrap gap-4'):
+        grid = ui.aggrid({
+            'columnDefs': [{'field': 'order', 'headerName': 'Order'},
+                           {'field': 'region', 'headerName': 'Region', 'filter': True},
+                           {'field': 'amount', 'headerName': 'Amount', 'filter': 'agNumberColumnFilter'},
+                           {'field': 'flagged', 'headerName': 'Flagged'}],
+            'rowData': orders,
+        }).classes('w-1/2 h-80')
+        chart = ui.echart({
+            'title': {'text': 'Amount by order'},
+            'dataZoom': [{'type': 'slider'}],
+            'xAxis': {'type': 'category', 'data': []},
+            'yAxis': {'type': 'value'},
+            'series': [{'name': 'Amount', 'type': 'bar', 'data': []}],
+        }).classes('w-1/2 h-80')
     audit = ui.log(max_lines=20).classes('h-24')
     refresh()
 
@@ -113,9 +140,10 @@ def orders_page() -> None:
     glimpse.attach(
         engine='auto' if detect_model() else demo_engine,
         actions=[show_region, flag_order, email_report],
+        view_actions=True,
         on_action=lambda record: audit.push(f'{record.label}: {record.status}'
                                             + (' (approved by the user)' if record.confirmed else '')),
-        suggestions=['Show only EMEA', 'Flag SO-1003 for review', 'Email the report to ana@example.com'],
+        suggestions=['Show only EMEA', 'Filter amount over 500', 'Flag SO-1003 for review'],
         open=True,
     )
 

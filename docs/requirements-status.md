@@ -80,7 +80,7 @@ Added after the SRS, from the design in [#22](https://github.com/axnsantana/glim
 | ACT-4 | MUST | Done | Availability, the cap per answer, argument checks and safe failures: `test_an_action_that_becomes_unavailable_while_the_card_is_open_does_not_run`, `test_actions_per_answer_are_capped`, `test_bad_arguments_never_reach_the_function`, `test_a_failing_action_tells_the_model_without_internals` |
 | ACT-5 | SHOULD | Done | The page is read again after an action, and history, the inspector and `on_action` record it: `test_the_read_tools_see_the_page_after_an_action`, `test_history_records_what_was_done_even_without_an_answer` |
 | ACT-6 | MUST | Done | The direct, ADK and custom engines go through the same approval step: `test_the_direct_engine_runs_actions_through_the_gate`, `test_actions_reach_your_agent_and_keep_their_approval_step` (test_adk.py), example 12. The council only reads in this version: `test_the_council_only_reads` |
-| ACT-7 | SHOULD | Not done | Built-in view actions for grids, charts and sections, with Undo. Planned next |
+| ACT-7 | SHOULD | Done | Built-in view actions with Undo, for `ui.aggrid`, `ui.echart`, `ui.plotly` series and sections: `test_view_actions_open_the_tab_filter_sort_zoom_and_undo_in_a_real_browser` (e2e), `test_view_actions_are_offered_only_where_they_fit`, `test_an_action_can_offer_undo_once`. Not for `ui.table`, or Plotly zoom |
 
 Not yet measured: how often a real model acts when it should, and stays still when the user only asks a question. That needs action tasks in the reference set and a live run.
 

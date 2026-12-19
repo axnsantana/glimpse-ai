@@ -177,7 +177,7 @@ async def test_a_view_action_runs_without_asking_and_is_recorded():
     assert [(r.name, r.status, r.confirmed) for r in turn.actions] == [('show', 'done', False)]
     assert records == turn.actions
     assert turn.view()['actions'] == [{'label': 'Show', 'status': 'done', 'level': 'view',
-                                       'arguments': [['region', 'EMEA']]}]
+                                       'arguments': [['region', 'EMEA']], 'undoable': False}]
 
 
 async def test_an_action_that_needs_approval_waits_and_runs_the_approved_arguments():
@@ -514,3 +514,94 @@ async def test_attach_wires_actions_to_the_panel_and_runs_them_in_the_page(user:
     await task
     await user.should_see('Hello Ana')
     await user.should_see('Created by an action')
+
+
+# ACT-7: Undo, which the built-in view actions use, and any action may offer.
+
+
+async def test_an_action_can_offer_undo_once():
+    state = {'region': 'All'}
+
+    @glimpse.action(level='view')
+    def show(region: str) -> glimpse.Undoable:
+        """Show one region."""
+        previous, state['region'] = state['region'], region
+        return glimpse.Undoable(f'Showing {region}.', lambda: state.update(region=previous))
+
+    records = []
+    session = session_with(calling('show', {'region': 'EMEA'}), [show], on_action=records.append)
+    await session.ask('Show EMEA')
+    turn = session.turns[-1]
+    assert state['region'] == 'EMEA' and turn.text.startswith('Showing EMEA.')
+    assert turn.view()['actions'][0]['undoable'] is True
+    assert await session.undo(turn.id, 0)
+    assert state['region'] == 'All'
+    assert turn.actions[0].status == 'undone' and not turn.actions[0].undoable
+    assert [record.status for record in records] == ['done', 'undone']
+    assert 'The user undid: show(region=EMEA)' in session.history[-2].content
+    assert not await session.undo(turn.id, 0), 'each action can be undone once'
+    assert not await session.undo(turn.id, 'x') and not await session.undo(99, 0)
+
+
+@pytest.mark.allow_error_logs
+async def test_a_failing_undo_is_reported_and_not_offered_again():
+    @glimpse.action(level='view')
+    def act() -> glimpse.Undoable:
+        """Act."""
+        def undo() -> None:
+            raise RuntimeError('cannot')
+        return glimpse.Undoable('Acted.', undo)
+
+    session = session_with(calling('act', {}), [act])
+    await session.ask('Act')
+    turn = session.turns[-1]
+    assert await session.undo(turn.id, 0)
+    assert turn.actions[0].status == 'done' and not turn.actions[0].undoable
+    assert 'Could not undo: Act.' in turn.notices
+
+
+def test_view_actions_are_checked_and_reserve_their_names():
+    @glimpse.action(name='filter_table')
+    def mine() -> None:
+        """My own filter."""
+
+    GlimpseConfig(actions=(mine,))  # Fine while the built-ins are off.
+    with pytest.raises(ValueError, match='filter_table'):
+        GlimpseConfig(actions=(mine,), view_actions=True)
+    with pytest.raises(ValueError, match='Unknown view actions: fly'):
+        GlimpseConfig(view_actions=('fly',))
+    GlimpseConfig(view_actions=('zoom_chart',))
+
+
+async def test_view_actions_are_offered_only_where_they_fit(user: User):
+    """Which built-ins a page gets. Running them needs a browser, so tests/e2e covers that."""
+    seen = {}
+
+    async def engine(messages, page):
+        seen.update({tool.name: tool.parameters for tool in page.tools if tool.level != 'read'})
+        yield 'ok'
+
+    @ui.page('/')
+    def page() -> None:
+        with ui.tabs() as tabs:
+            first, second = ui.tab('One'), ui.tab('Two')
+        with ui.tab_panels(tabs, value=first):
+            with ui.tab_panel(first):
+                ui.echart({'xAxis': {'type': 'category', 'data': ['a', 'b']}, 'yAxis': {},
+                           'series': [{'name': 'S', 'type': 'line', 'data': [1, 2]}]})
+            with ui.tab_panel(second):
+                grid = ui.aggrid({'columnDefs': [{'field': 'secret'}, {'field': 'amount'}],
+                                  'rowData': [{'secret': 'x', 'amount': 1}]})
+        glimpse.exclude(ui.aggrid({'columnDefs': [{'field': 'a'}], 'rowData': [{'a': 1}]}))
+        glimpse.attach(engine=engine, view_actions=True, exclude_fields=['secret'], probe=False)
+        page.grid = grid
+
+    await user.open('/')
+    panel = panel_of(user)
+    await panel.ask('Q')
+    await _until(lambda: seen)
+    assert set(seen) == {'filter_table', 'sort_table', 'clear_table_filters', 'set_series_visible', 'open_section'}, \
+        'no zoom_chart without a dataZoom'
+    tables = seen['filter_table']['properties']['element_id']['enum']
+    assert len(tables) == 1, 'a withheld grid is not offered'
+    assert seen['open_section']['properties']['element_id']['enum'] == [tables[0]], 'only what sits in a closed tab'

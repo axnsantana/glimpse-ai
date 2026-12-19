@@ -1,6 +1,6 @@
 # Page actions
 
-By default the assistant only reads the page. Page actions let it also change the page when the user asks: show a region, flag an order, send a report. You decide which actions exist, and the user approves anything beyond a change to the view. The design is discussed in [#22](https://github.com/axnsantana/glimpse-ai/issues/22).
+By default the assistant only reads the page. Page actions let it also change the page when the user asks: filter a grid, zoom a chart, show a region, flag an order, send a report. Turn on the built-in view actions with one argument, add your own functions, or both. The user approves anything beyond a change to the view. The design is discussed in [#22](https://github.com/axnsantana/glimpse-ai/issues/22).
 
 ```python
 from typing import Literal
@@ -26,7 +26,30 @@ def orders_page():
     glimpse.attach(actions=[show_region, email_report])
 ```
 
-[Example 12](../examples/12_actions.py) runs with no API key.
+[Example 12](../examples/12_actions.py) runs with no API key, and uses both.
+
+## Built-in view actions
+
+```python
+glimpse.attach(view_actions=True)
+```
+
+With `view_actions=True`, the assistant can change what the user sees on the widgets Glimpse already reads, with no code of yours:
+
+| Action | Works on | Does |
+|---|---|---|
+| `filter_table` | `ui.aggrid` columns with a filter | Adds a filter: `equals`, `not_equals` and `contains` on text filters, and `equals`, `not_equals`, `gt`, `gte`, `lt` and `lte` on `agNumberColumnFilter` columns. Filters already on the grid stay |
+| `sort_table` | `ui.aggrid` | Sorts by one column |
+| `clear_table_filters` | `ui.aggrid` | Removes every filter |
+| `zoom_chart` | `ui.echart` with a `dataZoom` | Zooms the horizontal axis, in percent |
+| `set_series_visible` | `ui.echart` and `ui.plotly` | Shows or hides one series |
+| `open_section` | Anything on an inactive tab, slide or collapsed section | Opens it, as clicking its source does |
+
+Pass a list, such as `view_actions=['filter_table', 'zoom_chart']`, to offer only some. They run at once, because they only change the view, and each one has an **Undo** button under the answer, which puts back exactly what was there before.
+
+They only see what Glimpse read: a withheld element or column is never offered, and each action's element choices are limited to the matching elements on the page. If the element is on a tab that was never opened, it is not in the browser yet, so the action opens the tab first, and Undo closes it again.
+
+They use the widgets' own APIs, so the events your app may listen for still fire: `filterChanged` and `sortChanged` for grids, `datazoom` for charts, and your tabs' `on_change`. One exception: hiding an ECharts series fires `legendselected` or `legendunselected`, not the `legendselectchanged` that a click on the legend fires.
 
 ## Declaring an action
 
@@ -34,7 +57,7 @@ def orders_page():
 
 - **Arguments** come from the type hints: `str`, `int`, `float`, `bool`, `Literal[...]`, an `Enum`, a `list` of these, and `Optional`. A `Literal` or `Enum` becomes a fixed list of choices, which is the best way to keep the model to valid values. An argument without a default is required. A type Glimpse cannot express fails when the page is built, not when a user asks.
 - **The description** comes from the docstring, or `description=`. Write it for the model: what the action does, and when to use it. One is required.
-- **The return value** goes back to the model as the result, as text or JSON. Raise `glimpse.ActionError('...')` to tell the model, and through it the user, why something could not be done. Any other exception is logged on the server, and the model only hears that the action failed.
+- **The return value** goes back to the model as the result, as text or JSON. Return `glimpse.Undoable(result, undo)` to give the user an Undo button: `undo` is a function, which can be `async`, that puts things back. It runs in the page, once, when the user clicks it, and the next answer is told. Raise `glimpse.ActionError('...')` to tell the model, and through it the user, why something could not be done. Any other exception is logged on the server, and the model only hears that the action failed.
 - **`label=`** is what the user sees on the approval card and in the record. The default is built from the function name.
 - **`available=`** is `True`, `False`, or a function checked on every question and again just before the action runs. Use it to offer an action only to some users, or only in some states.
 - A decorated function can still be called by your own code, with no approval step.
@@ -71,7 +94,8 @@ The conversation history records what each answer did, for example `[Actions in 
 
 | Option | Default | Effect |
 |---|---|---|
-| `actions=` | none | The actions the assistant may call. Without any, the assistant is read-only, as before |
+| `actions=` | none | Your actions. Without these or `view_actions`, the assistant is read-only, as before |
+| `view_actions=` | `False` | `True` for every built-in view action, or a list of their names |
 | `max_actions_per_answer=` | 5 | The most actions one answer may call. Further calls are refused and recorded |
 | `approval_timeout=` | 300 | Seconds a card waits for the user |
 | `on_action=` | none | Called with an `ActionRecord` after every action call, whatever the outcome. Use it for an audit log |
@@ -91,6 +115,5 @@ Read the [security notes](security.md#page-actions). In short: Glimpse never giv
 
 ## Not in this version
 
-- Built-in view actions for grids, charts and sections, such as a filter or a zoom with Undo, are planned next.
 - Actions in the council engine.
-- Undo for app actions.
+- Built-in actions for `ui.table` (sort and filter), Plotly zoom, and widgets with no extractor.

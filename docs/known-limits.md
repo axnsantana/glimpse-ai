@@ -63,4 +63,4 @@ The tests pass on Python 3.11, but stopping the server at the moment an answer f
 
 ## Not in this version
 
-Built-in view actions for grids, charts and sections, with Undo (developer actions are in, see [actions.md](actions.md)), actions in the council engine, a second framework, a second agent framework besides ADK, an AG-UI inbound adapter and `glimpse[mcp]`. See [requirements-status.md](requirements-status.md).
+Actions in the council engine, built-in view actions for `ui.table` and Plotly zoom (see [actions.md](actions.md)), a second framework, a second agent framework besides ADK, an AG-UI inbound adapter and `glimpse[mcp]`. See [requirements-status.md](requirements-status.md).

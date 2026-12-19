@@ -55,6 +55,7 @@ def attach(
     inspector: bool | str = True,
     skip_paths: Collection[str] = (),
     actions: Collection[Action] = (),
+    view_actions: bool | Collection[str] = False,
     max_actions_per_answer: int = 5,
     approval_timeout: float = 300.0,
     on_action: Callable[[ActionRecord], Any] | None = None,
@@ -101,6 +102,9 @@ def attach(
     :param skip_paths: glob patterns of pages to leave out when attached at module level
     :param actions: functions decorated with @glimpse.action that the assistant may call to change the page.
         None by default, which keeps the assistant read-only. See docs/actions.md
+    :param view_actions: let the assistant filter and sort grids, zoom charts, show or hide series and open
+        sections when the user asks. These only change what the user sees, so they run without asking and offer
+        Undo. True offers all of them, or name some, such as ["filter_table", "zoom_chart"]
     :param max_actions_per_answer: the most actions one answer may call
     :param approval_timeout: seconds an approval card waits for the user. No answer counts as no
     :param on_action: called with an ActionRecord after each action the assistant calls, for an audit log
@@ -114,11 +118,13 @@ def attach(
         serializer=serializer, count_tokens=count_tokens, on_usage=on_usage, pricing=pricing,
         max_session_tokens=max_session_tokens, max_session_cost=max_session_cost,
         allowed_link_hosts=tuple(allowed_link_hosts), probe=probe, probe_timeout=probe_timeout,
-        request_timeout=request_timeout, actions=tuple(actions), max_actions_per_answer=max_actions_per_answer,
+        request_timeout=request_timeout, actions=tuple(actions),
+        view_actions=view_actions if isinstance(view_actions, bool) else tuple(view_actions),
+        max_actions_per_answer=max_actions_per_answer,
         approval_timeout=approval_timeout, on_action=on_action,
     )
     resolved = resolve_engine(engine, model=model, system_prompt=system_prompt, project=project, location=location)
-    if actions and type(resolved).__name__ == 'CouncilEngine':
+    if (actions or view_actions) and type(resolved).__name__ == 'CouncilEngine':
         log.warning('Glimpse: the council engine only reads in this version, so the actions passed to attach() '
                     'are not offered to it.')
     overhead = getattr(resolved, 'overhead_text', None)

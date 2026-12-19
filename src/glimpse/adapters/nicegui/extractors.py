@@ -139,7 +139,7 @@ def nearby_label(element: Element) -> str:
 
 
 def _snapshot(element: Element, walker: Any, kind: str, **fields: Any) -> ElementSnapshot:
-    return ElementSnapshot(id=f'{kind}-{element.id}', kind=kind, dom_id=element.html_id, **fields)
+    return ElementSnapshot(id=f'{kind}-{element.id}', kind=kind, dom_id=element.html_id, handle=element.id, **fields)
 
 
 # Text and simple content.

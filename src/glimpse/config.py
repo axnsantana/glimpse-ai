@@ -6,7 +6,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any
 
-from .actions import Action, ActionRecord
+from .actions import BUILTIN_VIEW_ACTIONS, Action, ActionRecord
 from .events import Usage
 from .serialize import Serializer, text_serializer
 from .tokens import estimate_tokens
@@ -46,6 +46,8 @@ class GlimpseConfig:
     request_timeout: float = 300.0
     heartbeat: float = 5.0
     actions: tuple[Action, ...] = ()
+    view_actions: bool | tuple[str, ...] = False
+    """True offers every built-in view action, a tuple only those named. See BUILTIN_VIEW_ACTIONS."""
     max_actions_per_answer: int = 5
     approval_timeout: float = 300.0
     """Seconds an approval card waits for the user. No answer counts as no."""
@@ -61,9 +63,15 @@ class GlimpseConfig:
             raise TypeError('actions= takes functions decorated with @glimpse.action.')
         from .tools import READ_TOOL_NAMES
 
-        clashes = sorted({name for name in names if names.count(name) > 1 or name in READ_TOOL_NAMES})
+        if not isinstance(self.view_actions, bool):
+            unknown = sorted(set(self.view_actions) - set(BUILTIN_VIEW_ACTIONS))
+            if unknown:
+                raise ValueError(f'Unknown view actions: {", ".join(unknown)}. Choose from {", ".join(BUILTIN_VIEW_ACTIONS)}.')
+        reserved = set(READ_TOOL_NAMES) | (set(BUILTIN_VIEW_ACTIONS) if self.view_actions else set())
+        clashes = sorted({name for name in names if names.count(name) > 1 or name in reserved})
         if clashes:
-            raise ValueError(f'Action names must be unique and differ from the read tools: {", ".join(clashes)}.')
+            raise ValueError(f'Action names must be unique and differ from the read tools and the view actions: '
+                             f'{", ".join(clashes)}.')
         if self.max_actions_per_answer < 1:
             raise ValueError('max_actions_per_answer must be at least 1.')
 

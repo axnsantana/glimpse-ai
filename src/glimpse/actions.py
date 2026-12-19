@@ -23,6 +23,9 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 LEVELS = ('view', 'change', 'consequential')
+BUILTIN_VIEW_ACTIONS = ('filter_table', 'sort_table', 'clear_table_filters', 'zoom_chart', 'set_series_visible',
+                        'open_section')
+"""The view actions an adapter offers with view_actions=True. The NiceGUI adapter builds them per page."""
 Level = Literal['view', 'change', 'consequential']
 
 _SCALARS = MappingProxyType({
@@ -31,6 +34,18 @@ _SCALARS = MappingProxyType({
     float: {'type': 'number'},
     bool: {'type': 'boolean'},
 })
+
+
+@dataclass(frozen=True)
+class Undoable:
+    """Return this from an action to offer the user an Undo button for it.
+
+    :param result: what the model is told, as the action's result
+    :param undo: puts things back. It runs in the page, like the action, when the user clicks Undo
+    """
+
+    result: Any
+    undo: Callable[[], Any]
 
 
 class ActionError(Exception):
@@ -64,7 +79,7 @@ class Action:
                 if name in properties]
 
 
-ACTION_STATUSES = ('done', 'declined', 'expired', 'failed', 'unavailable', 'limit')
+ACTION_STATUSES = ('done', 'undone', 'declined', 'expired', 'failed', 'unavailable', 'limit')
 
 
 @dataclass(frozen=True)
@@ -76,16 +91,20 @@ class ActionRecord:
     level: str
     arguments: dict[str, Any]
     status: str
-    """done, declined (by the user), expired (no answer in time), failed, unavailable or limit (too many actions)."""
+    """done, undone (by the user, from the panel), declined (by the user), expired (no answer in time), failed,
+    unavailable or limit (too many actions)."""
     confirmed: bool = False
     """True when the user approved it on the card."""
     result: str = ''
     """What the action returned, or why it did not run."""
+    undoable: bool = False
+    """True when the user can undo it from the panel. Set to False once undone."""
 
     def describe(self) -> str:
         """One line for the conversation history, so later answers know what was done."""
         arguments = ', '.join(f'{name}={_show(value)}' for name, value in self.arguments.items())
-        outcome = {'done': 'done', 'declined': 'declined by the user', 'expired': 'not approved in time',
+        outcome = {'done': 'done', 'undone': 'undone by the user', 'declined': 'declined by the user',
+                   'expired': 'not approved in time',
                    'failed': 'failed', 'unavailable': 'not available', 'limit': 'not run, too many actions'}
         return f'{self.name}({arguments}): {outcome.get(self.status, self.status)}'
 
@@ -221,6 +240,8 @@ def convert_arguments(action: Action, arguments: dict[str, Any]) -> dict[str, An
 
 
 def _show(value: Any) -> str:
+    if isinstance(value, bool):
+        return 'yes' if value else 'no'
     if isinstance(value, enum.Enum):
         value = value.value
     if isinstance(value, (list, tuple)):

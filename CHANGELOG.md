@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Page actions.** The assistant can now change the page when the user asks, through functions you mark with `@glimpse.action` and pass to `attach(actions=[...])`. Arguments come from type hints, and the description from the docstring. A `view` action runs at once. A `change` action asks the user on a card in the panel first, and a `consequential` one always does. The panel lists what each answer did, the history and the inspector record it, and `on_action` gets each call for an audit log. The direct, ADK and custom engines all go through the same approval step. The council only reads for now. Without `actions=`, nothing changes. See [docs/actions.md](docs/actions.md) and example 12.
+- **Built-in view actions.** `attach(view_actions=True)` lets the assistant filter and sort `ui.aggrid`, zoom `ui.echart`, show or hide a series in `ui.echart` and `ui.plotly`, and open tabs, slides and collapsed sections, with no code of yours. They run at once, and each has an Undo button. An element on a tab never opened is opened first. Your own actions can offer Undo too, by returning `glimpse.Undoable(result, undo)`.
 - `Tool` has a `level` and an async `run()`. Custom engines that call `await tool.run(arguments)` work with actions. Calling a read tool directly still works.
 - **Python 3.11 or later is required.** Python 3.10 is no longer supported. On 3.10, pip keeps installing Glimpse 0.3. With 3.11 as the floor, the `vertex`, `gemini` and `adk` extras install everything on every supported version, and NiceGUI 4 is always available.
 

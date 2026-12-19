@@ -446,6 +446,7 @@ async def test_12_view_action_runs_at_once_and_others_wait_for_the_user(open_exa
         assert panel.session.turns[-1].approval['label'] == 'Flag an order for review'
         panel.session.resolve_approval(panel.session.turns[-1].approval['id'], True)
         await task
+        await asyncio.sleep(0.01)  # As helpers.ask does: lets the last update go out before the next step.
         turn = panel.session.turns[-1]
         assert turn.text == 'SO-1003 is flagged.' and turn.actions[0].confirmed
         await user.should_see('Flag an order for review: done (approved by the user)')
@@ -459,6 +460,7 @@ async def test_12_view_action_runs_at_once_and_others_wait_for_the_user(open_exa
         assert panel.session.turns[-1].approval['level'] == 'consequential'
         panel.session.resolve_approval(panel.session.turns[-1].approval['id'], False)
         await task
+        await asyncio.sleep(0.01)  # As helpers.ask does: lets the last update go out before the next step.
         turn = panel.session.turns[-1]
         assert 'declined' in turn.text and turn.actions[0].status == 'declined'
 

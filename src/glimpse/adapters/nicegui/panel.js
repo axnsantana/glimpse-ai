@@ -95,6 +95,8 @@ header h2 { margin: 0; flex: 1; font-size: 15px; font-weight: 600; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
 .action { padding: 2px 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--fg-soft); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .action.done { border-color: var(--accent); color: var(--fg); }
+.undo { padding: 2px 8px; border-radius: 10px; color: var(--accent); font-size: 12px; text-decoration: underline; }
+.undo:disabled { opacity: .5; cursor: default; }
 
 details { font-size: 12.5px; color: var(--fg-soft); }
 summary { cursor: pointer; }
@@ -309,7 +311,7 @@ export default {
         for (const block of turn.blocks) body.appendChild(this.renderBlock(block, sources));
         answer.appendChild(body);
       }
-      if (turn.actions && turn.actions.length) answer.appendChild(this.renderActions(turn.actions));
+      if (turn.actions && turn.actions.length) answer.appendChild(this.renderActions(turn.actions, turn.id));
       if (turn.approval) answer.appendChild(this.renderApproval(turn.approval));
       if (turn.progress) answer.appendChild(make("div", "progress", turn.progress));
       if (turn.error) answer.appendChild(make("div", "error", turn.error));
@@ -330,8 +332,8 @@ export default {
         answer.appendChild(details || this.buildDetails(turn, nodes));
       }
     },
-    renderActions(actions) {
-      const words = { done: "Done", declined: "Declined", expired: "Not approved in time", failed: "Failed",
+    renderActions(actions, turnId) {
+      const words = { done: "Done", undone: "Undone", declined: "Declined", expired: "Not approved in time", failed: "Failed",
         unavailable: "Not available", limit: "Not run" };
       const row = make("div", "actions");
       for (const action of actions) {
@@ -340,6 +342,16 @@ export default {
         const chip = make("span", `action ${action.status}`, text);
         chip.title = text;
         row.appendChild(chip);
+        if (action.undoable) {
+          const undo = make("button", "undo", "Undo");
+          undo.type = "button";
+          undo.title = `Undo: ${action.label}`;
+          undo.addEventListener("click", () => {
+            undo.disabled = true;
+            this.$emit("glimpse_undo", { turn: turnId, index: actions.indexOf(action) });
+          });
+          row.appendChild(undo);
+        }
       }
       return row;
     },

@@ -18,7 +18,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from .actions import Action, ActionError, ActionRecord, convert_arguments
+from .actions import Action, ActionError, ActionRecord, Undoable, convert_arguments
 from .builder import _redact_page, prepare_request
 from .config import GlimpseConfig
 from .engine import Engine, EngineError, Message
@@ -70,6 +70,8 @@ class Turn:
     """Actions the assistant called in this answer, in order (ACT-5)."""
     approval: dict[str, Any] | None = None
     """The action waiting for the user's approval, as the panel shows it."""
+    undo: dict[int, Callable[[], Any]] = field(default_factory=dict, repr=False)
+    """Undo functions for actions in this answer, by their index in actions."""
 
     def sources(self) -> list[dict[str, str]]:
         """Elements this answer used: those it cited, then those its tools read (UI-7)."""
@@ -99,7 +101,8 @@ class Turn:
             'budget': self.page.report.budget if self.page else None,
             'approval': self.approval,
             'actions': [{'label': record.label, 'status': record.status, 'level': record.level,
-                         'arguments': [[name, value] for name, value in _shown_arguments(record)]}
+                         'arguments': [[name, value] for name, value in _shown_arguments(record)],
+                         'undoable': record.undoable}
                         for record in self.actions],
         }
 
@@ -174,6 +177,7 @@ class ChatSession:
         capture: Callable[[], Awaitable[PageContext]],
         on_turn: Callable[[Turn], None],
         run_in_page: Callable[[Callable[[], Awaitable[Any]]], Awaitable[Any]] | None = None,
+        page_actions: Callable[[PageContext], list[Action]] | None = None,
     ) -> None:
         self.engine = engine
         self.config = config
@@ -181,6 +185,8 @@ class ChatSession:
         self.on_turn = on_turn
         self.run_in_page = run_in_page
         """Runs an action where the adapter needs it, such as inside the page's UI context."""
+        self.page_actions = page_actions
+        """Built-in actions the adapter offers for one captured page, such as view actions."""
         self._approval: tuple[str, asyncio.Future] | None = None
         self._approval_lock = asyncio.Lock()
         self.turns: list[Turn] = []
@@ -384,7 +390,13 @@ class ChatSession:
 
     def _action_tools(self, turn: Turn, page: PageContext) -> list[Tool]:
         tools = []
-        for action in self.config.actions:
+        builtins: list[Action] = []
+        if self.page_actions is not None:
+            try:
+                builtins = self.page_actions(page)
+            except Exception:
+                log.exception('Glimpse could not build the view actions for this page')
+        for action in [*self.config.actions, *builtins]:
             try:
                 available = action.is_available()
             except Exception:
@@ -425,8 +437,13 @@ class ChatSession:
             log.exception('Glimpse action %s failed', action.name)
             self._record(turn, action, arguments, 'failed', confirmed, 'An error, logged on the server.')
             raise ToolInputError('The action failed with an error. Tell the user it did not work.') from None
+        undo = None
+        if isinstance(result, Undoable):
+            result, undo = result.result, result.undo
         text = _result_text(result)
-        self._record(turn, action, arguments, 'done', confirmed, text)
+        if undo is not None:
+            turn.undo[len(turn.actions)] = undo
+        self._record(turn, action, arguments, 'done', confirmed, text, undoable=undo is not None)
         reread = await self._reread_page(turn)
         return f'{text}\n\n{reread}'
 
@@ -486,10 +503,44 @@ class ChatSession:
         return ('The page was read again after this action. The page state in the question is from before it, '
                 'and the read tools now return the page as it is.')
 
+    async def undo(self, turn_id: Any, index: Any) -> bool:
+        """Undo one action, when the user clicks its Undo button. Each action can be undone once."""
+        turn = next((turn for turn in self.turns if turn.id == turn_id), None)
+        if turn is None or not isinstance(index, int) or index not in turn.undo:
+            return False
+        undo = turn.undo.pop(index)
+        record = turn.actions[index]
+
+        async def call() -> Any:
+            result = undo()
+            if inspect.isawaitable(result):
+                await result
+
+        try:
+            if self.run_in_page is not None:
+                await self.run_in_page(call)
+            else:
+                await call()
+        except Exception:
+            log.exception('Glimpse could not undo action %s', record.name)
+            turn.actions[index] = replace(record, undoable=False)
+            turn.engine_notices.append(f'Could not undo: {record.label}.')
+        else:
+            turn.actions[index] = replace(record, status='undone', undoable=False)
+            self.history.append(Message('user', f'[The user undid: {record.describe()}]'))
+            self.history.append(Message('assistant', '[Noted.]'))
+            if self.config.on_action is not None:
+                try:
+                    self.config.on_action(turn.actions[index])
+                except Exception:
+                    log.exception('Glimpse on_action hook failed')
+        self._render(turn, force=True)
+        return True
+
     def _record(self, turn: Turn, action: Action, arguments: dict[str, Any], status: str, confirmed: bool = False,
-                result: str = '') -> None:
+                result: str = '', *, undoable: bool = False) -> None:
         record = ActionRecord(name=action.name, label=action.label, level=action.level, arguments=arguments,
-                              status=status, confirmed=confirmed, result=result[:MAX_RESULT_CHARS])
+                              status=status, confirmed=confirmed, result=result[:MAX_RESULT_CHARS], undoable=undoable)
         turn.actions.append(record)
         self._render(turn, force=True)
         if self.config.on_action is not None:
