@@ -82,6 +82,22 @@ header h2 { margin: 0; flex: 1; font-size: 15px; font-weight: 600; }
 .source { padding: 2px 8px; border: 1px solid var(--line); border-radius: 10px; color: var(--fg-soft); font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source:hover { background: var(--bg-hover); color: var(--fg); }
 
+.approval { border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--bg-soft); }
+.approval.consequential { border-color: var(--danger); }
+.approval h3 { margin: 0; font-size: 13.5px; font-weight: 650; }
+.approval p { margin: 0; color: var(--fg-soft); font-size: 12.5px; white-space: pre-wrap; }
+.approval dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 13px; }
+.approval dt { color: var(--fg-soft); }
+.approval dd { margin: 0; overflow-wrap: anywhere; }
+.approval .buttons { display: flex; gap: 8px; margin-top: 4px; }
+.approval .approve { padding: 5px 12px; border-radius: 6px; background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.approval .decline { padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.action { padding: 2px 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--fg-soft); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.action.done { border-color: var(--accent); color: var(--fg); }
+.undo { padding: 2px 8px; border-radius: 10px; color: var(--accent); font-size: 12px; text-decoration: underline; }
+.undo:disabled { opacity: .5; cursor: default; }
+
 details { font-size: 12.5px; color: var(--fg-soft); }
 summary { cursor: pointer; }
 .inspection { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
@@ -295,6 +311,8 @@ export default {
         for (const block of turn.blocks) body.appendChild(this.renderBlock(block, sources));
         answer.appendChild(body);
       }
+      if (turn.actions && turn.actions.length) answer.appendChild(this.renderActions(turn.actions, turn.id));
+      if (turn.approval) answer.appendChild(this.renderApproval(turn.approval));
       if (turn.progress) answer.appendChild(make("div", "progress", turn.progress));
       if (turn.error) answer.appendChild(make("div", "error", turn.error));
       for (const notice of turn.notices) answer.appendChild(make("div", "notice", notice));
@@ -313,6 +331,60 @@ export default {
       if (this.config.inspector && !["reading", "thinking", "streaming"].includes(turn.status) && turn.tokens !== null) {
         answer.appendChild(details || this.buildDetails(turn, nodes));
       }
+    },
+    renderActions(actions, turnId) {
+      const words = { done: "Done", undone: "Undone", declined: "Declined", expired: "Not approved in time", failed: "Failed",
+        unavailable: "Not available", limit: "Not run" };
+      const row = make("div", "actions");
+      for (const action of actions) {
+        const shown = action.arguments.map(([name, value]) => `${name}: ${value}`).join(", ");
+        const text = `${words[action.status] || action.status}: ${action.label}${shown ? ` (${shown})` : ""}`;
+        const chip = make("span", `action ${action.status}`, text);
+        chip.title = text;
+        row.appendChild(chip);
+        if (action.undoable) {
+          const undo = make("button", "undo", "Undo");
+          undo.type = "button";
+          undo.title = `Undo: ${action.label}`;
+          undo.addEventListener("click", () => {
+            undo.disabled = true;
+            this.$emit("glimpse_undo", { turn: turnId, index: actions.indexOf(action) });
+          });
+          row.appendChild(undo);
+        }
+      }
+      return row;
+    },
+    renderApproval(approval) {
+      // Everything here came from the server as plain values, and goes in with textContent only.
+      const card = make("div", `approval ${approval.level}`);
+      card.setAttribute("role", "group");
+      card.setAttribute("aria-label", `Approve ${approval.label}?`);
+      card.appendChild(make("h3", "", `Allow the assistant to: ${approval.label}?`));
+      if (approval.description) card.appendChild(make("p", "", approval.description));
+      if (approval.arguments.length) {
+        const list = make("dl");
+        for (const [name, value] of approval.arguments) {
+          list.appendChild(make("dt", "", name));
+          list.appendChild(make("dd", "", value));
+        }
+        card.appendChild(list);
+      }
+      const buttons = make("div", "buttons");
+      const approve = make("button", "approve", "Allow");
+      approve.type = "button";
+      const decline = make("button", "decline", "Don't allow");
+      decline.type = "button";
+      const answer = (approved) => {
+        approve.disabled = decline.disabled = true;
+        this.$emit("glimpse_approve", { id: approval.id, approved });
+      };
+      approve.addEventListener("click", () => answer(true));
+      decline.addEventListener("click", () => answer(false));
+      buttons.appendChild(approve);
+      buttons.appendChild(decline);
+      card.appendChild(buttons);
+      return card;
     },
     buildDetails(turn, nodes) {
       const details = make("details");
@@ -354,6 +426,11 @@ export default {
       if (data.tool_calls.length) {
         box.appendChild(make("div", "", "Tools used:"));
         box.appendChild(make("pre", "", data.tool_calls.map((call) => `${call.name} ${call.arguments}`).join("\n")));
+      }
+      if (data.actions && data.actions.length) {
+        box.appendChild(make("div", "", "Actions:"));
+        box.appendChild(make("pre", "", data.actions.map((action) =>
+          `${action.name} ${action.arguments} -> ${action.status}${action.confirmed ? " (approved by the user)" : ""}${action.result ? `\n  ${action.result}` : ""}`).join("\n")));
       }
       if (data.system_prompt) {
         box.appendChild(make("div", "", "System prompt:"));

@@ -16,7 +16,6 @@ the panel: the adapter maps ADK events onto Glimpse events.
 
 from __future__ import annotations
 
-import asyncio
 import inspect
 import json
 import logging
@@ -27,7 +26,7 @@ from typing import Any
 from ..engine import EngineError, Message
 from ..events import EngineEvent, StepStarted, TextMessageContent, ToolCallEnd, ToolCallResult, ToolCallStart, Usage, usage_event
 from ..page import PageContext
-from ..prompt import DEFAULT_SYSTEM_PROMPT, tool_result_block, user_turn
+from ..prompt import default_system_prompt, tool_result_block, user_turn
 from ..tokens import estimate_tokens, truncate_to_tokens
 from ..tools import Tool, ToolInputError
 from .direct import MAX_TOOL_RESULT_TOKENS, google_auth_error, google_cloud, parse_model, tool_call_record, tool_schemas_text
@@ -99,7 +98,7 @@ class AdkEngine:
     def _instruction(self, page: PageContext) -> str:
         if callable(self.system_prompt):
             return self.system_prompt(page)
-        return DEFAULT_SYSTEM_PROMPT if self.system_prompt is None else self.system_prompt
+        return default_system_prompt(page) if self.system_prompt is None else self.system_prompt
 
     def overhead_text(self, page: PageContext) -> str:
         """The instruction and tools Glimpse adds, so the budget can count them."""
@@ -107,7 +106,7 @@ class AdkEngine:
             text = self._instruction(page)
         else:
             own = getattr(self.agent, 'instruction', '')
-            text = (DEFAULT_SYSTEM_PROMPT if self.glimpse_rules else '') + (own if isinstance(own, str) else '')
+            text = (default_system_prompt(page) if self.glimpse_rules else '') + (own if isinstance(own, str) else '')
         return text + tool_schemas_text(page)
 
     def _base_agent(self) -> Any:
@@ -162,7 +161,7 @@ class AdkEngine:
             if isinstance(agent, LlmAgent):
                 update['tools'] = [*agent.tools, *tools]
                 if self.glimpse_rules:
-                    update['instruction'] = _with_rules(agent.instruction)
+                    update['instruction'] = _with_rules(agent.instruction, default_system_prompt(page))
             return agent.clone(update=update)
 
         return with_page(base)
@@ -212,15 +211,15 @@ class AdkEngine:
         yield mapper.usage()
 
 
-def _with_rules(instruction: Any) -> Any:
+def _with_rules(instruction: Any, rules: str) -> Any:
     if not callable(instruction):
-        return f'{DEFAULT_SYSTEM_PROMPT}\n\n{instruction}' if instruction else DEFAULT_SYSTEM_PROMPT
+        return f'{rules}\n\n{instruction}' if instruction else rules
 
     async def combined(context: Any) -> str:
         own = instruction(context)
         if inspect.isawaitable(own):
             own = await own
-        return f'{DEFAULT_SYSTEM_PROMPT}\n\n{own}'
+        return f'{rules}\n\n{own}'
 
     return combined
 
@@ -239,7 +238,7 @@ class _ToolBudget:
 
 
 def _adk_tool(tool: Tool, budget: _ToolBudget) -> Any:
-    """Wrap one read-only page tool as an ADK tool, with the same checks as the direct engine."""
+    """Wrap one page tool or action as an ADK tool, with the same checks as the direct engine."""
     from google.adk.tools.base_tool import BaseTool
     from google.genai import types
 
@@ -250,7 +249,8 @@ def _adk_tool(tool: Tool, budget: _ToolBudget) -> Any:
 
         async def run_async(self, *, args: dict[str, Any], tool_context: Any) -> dict[str, Any]:
             try:
-                content, error = await asyncio.to_thread(tool, args), False
+                # Read tools go to a worker thread. Actions run on the event loop and ask the user when needed.
+                content, error = await tool.run(args), False
             except ToolInputError as problem:
                 content, error = str(problem), True
             return {'error' if error else 'result': tool_result_block(budget.fit(content))}

@@ -7,13 +7,19 @@ connection and nothing is module-level, so sessions cannot see each other (SEC-1
 from __future__ import annotations
 
 import asyncio
+import copy
+import functools
+import inspect
+import json
 import logging
+import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from .builder import prepare_request
+from .actions import Action, ActionError, ActionRecord, Undoable, convert_arguments
+from .builder import _redact_page, prepare_request
 from .config import GlimpseConfig
 from .engine import Engine, EngineError, Message
 from .events import (
@@ -29,10 +35,13 @@ from .events import (
 )
 from .page import ElementSnapshot, PageContext
 from .sanitize import render_safe
+from .tools import Tool, ToolInputError
 
 log = logging.getLogger('glimpse')
 
 RENDER_INTERVAL = 0.05
+MAX_RESULT_CHARS = 2000
+"""An action's return value as the model sees it. The tool loop's budget can cut it further."""
 _END = object()
 
 
@@ -57,6 +66,12 @@ class Turn:
     usage: Usage | None = None
     question_sent: str = ''
     """The question after redaction and budgeting, which is what the engine and history get."""
+    actions: list[ActionRecord] = field(default_factory=list)
+    """Actions the assistant called in this answer, in order (ACT-5)."""
+    approval: dict[str, Any] | None = None
+    """The action waiting for the user's approval, as the panel shows it."""
+    undo: dict[int, Callable[[], Any]] = field(default_factory=dict, repr=False)
+    """Undo functions for actions in this answer, by their index in actions."""
 
     def sources(self) -> list[dict[str, str]]:
         """Elements this answer used: those it cited, then those its tools read (UI-7)."""
@@ -84,6 +99,11 @@ class Turn:
             'error': self.error,
             'tokens': self.page.report.used if self.page else None,
             'budget': self.page.report.budget if self.page else None,
+            'approval': self.approval,
+            'actions': [{'label': record.label, 'status': record.status, 'level': record.level,
+                         'arguments': [[name, value] for name, value in _shown_arguments(record)],
+                         'undoable': record.undoable}
+                        for record in self.actions],
         }
 
     def inspection(self, *, full: bool = False, system_prompt: str = '') -> dict[str, Any]:
@@ -108,6 +128,9 @@ class Turn:
             'detail_level': report.detail_level,
             'dropped_messages': report.dropped_messages,
             'tool_calls': self.tool_calls,
+            'actions': [{'name': record.name, 'arguments': json.dumps(record.arguments, default=str),
+                         'status': record.status, 'confirmed': record.confirmed, 'result': record.result}
+                        for record in self.actions],
             'usage': _usage_dict(self.usage),
         }
         if full:
@@ -126,6 +149,19 @@ def _source_label(element: ElementSnapshot) -> str:
     return element.kind
 
 
+def _result_text(result: Any) -> str:
+    if result is None:
+        return 'Done.'
+    text = result if isinstance(result, str) else json.dumps(result, default=str)
+    return text[:MAX_RESULT_CHARS] or 'Done.'
+
+
+def _shown_arguments(record: ActionRecord) -> list[tuple[str, str]]:
+    from .actions import _show
+
+    return [(name.replace('_', ' '), _show(value)) for name, value in record.arguments.items()]
+
+
 def _usage_dict(usage: Usage | None) -> dict[str, Any] | None:
     if usage is None:
         return None
@@ -140,11 +176,19 @@ class ChatSession:
         config: GlimpseConfig,
         capture: Callable[[], Awaitable[PageContext]],
         on_turn: Callable[[Turn], None],
+        run_in_page: Callable[[Callable[[], Awaitable[Any]]], Awaitable[Any]] | None = None,
+        page_actions: Callable[[PageContext], list[Action]] | None = None,
     ) -> None:
         self.engine = engine
         self.config = config
         self.capture = capture
         self.on_turn = on_turn
+        self.run_in_page = run_in_page
+        """Runs an action where the adapter needs it, such as inside the page's UI context."""
+        self.page_actions = page_actions
+        """Built-in actions the adapter offers for one captured page, such as view actions."""
+        self._approval: tuple[str, asyncio.Future] | None = None
+        self._approval_lock = asyncio.Lock()
         self.turns: list[Turn] = []
         self.history: list[Message] = []
         self.total_tokens = 0
@@ -212,6 +256,8 @@ class ChatSession:
     async def _answer(self, turn: Turn) -> None:
         page = await self.capture()
         turn.page = page
+        # Set before the request is shaped, so the system prompt and the budget know about them.
+        page.actions = self._action_tools(turn, page)
         overhead = getattr(self.engine, 'overhead_text', None)
         messages, page = await asyncio.to_thread(
             prepare_request, page, list(self.history), turn.question, self.config,
@@ -273,6 +319,10 @@ class ChatSession:
                     if done:
                         break
                     now = time.monotonic()
+                    if self._approval is not None:
+                        # The user is reading an approval card. That is not the engine being silent.
+                        waiting_since = now
+                        continue
                     if now - waiting_since > self.config.request_timeout:
                         raise TimeoutError
                     if not turn.text:
@@ -316,10 +366,188 @@ class ChatSession:
 
     def _remember(self, turn: Turn) -> None:
         question = turn.question_sent or turn.question
+        # What the assistant did stays in the history even when the answer failed, so the next answer knows.
+        done = f'\n[Actions in this answer: {"; ".join(record.describe() for record in turn.actions)}]' \
+            if turn.actions else ''
         if turn.status == 'done' and turn.text:
-            self.history += [Message('user', question), Message('assistant', turn.text)]
+            self.history += [Message('user', question), Message('assistant', turn.text + done)]
         elif turn.status == 'stopped' and turn.text:
-            self.history += [Message('user', question), Message('assistant', turn.text + '\n[stopped by the user]')]
+            self.history += [Message('user', question),
+                             Message('assistant', turn.text + '\n[stopped by the user]' + done)]
+        elif done:
+            self.history += [Message('user', question), Message('assistant', f'[No answer: {turn.status}]{done}')]
+
+    # Actions (ACT-2 to ACT-6). The approval step lives here, inside the tool each engine receives,
+    # so no engine can call an action without it.
+
+    def resolve_approval(self, approval_id: Any, approved: Any) -> bool:
+        """The user's answer on an approval card. Anything but the open card's id is ignored."""
+        pending = self._approval
+        if pending is None or not isinstance(approval_id, str) or approval_id != pending[0] or pending[1].done():
+            return False
+        pending[1].set_result(approved is True)
+        return True
+
+    def _action_tools(self, turn: Turn, page: PageContext) -> list[Tool]:
+        tools = []
+        builtins: list[Action] = []
+        if self.page_actions is not None:
+            try:
+                builtins = self.page_actions(page)
+            except Exception:
+                log.exception('Glimpse could not build the view actions for this page')
+        for action in [*self.config.actions, *builtins]:
+            try:
+                available = action.is_available()
+            except Exception:
+                log.exception('Glimpse action %s: available() failed, so the action is hidden', action.name)
+                available = False
+            if available:
+                tools.append(Tool(action.name, action.description, action.parameters,
+                                  functools.partial(self._run_action, turn, action), level=action.level))
+        return tools
+
+    async def _run_action(self, turn: Turn, action: Action, arguments: dict[str, Any]) -> str:
+        # The model's arguments are already checked against the schema. A copy is what the user approves
+        # and what runs, so nothing can change them in between.
+        arguments = copy.deepcopy(arguments)
+        if len(turn.actions) >= self.config.max_actions_per_answer:
+            self._record(turn, action, arguments, 'limit', result='Too many actions in one answer.')
+            raise ToolInputError(f'This answer has already used its {self.config.max_actions_per_answer} actions. '
+                                 'Stop, and tell the user what is left to do.')
+        confirmed = False
+        if action.confirm:
+            outcome = await self._ask_approval(turn, action, arguments)
+            if outcome != 'approved':
+                self._record(turn, action, arguments, outcome)
+                if outcome == 'expired':
+                    return 'The user did not approve this action in time, so it did not run.'
+                return 'The user declined this action, so it did not run. Do not try it again unless they ask.'
+            confirmed = True
+        # The page may have changed while the card was open.
+        if not self._still_available(action):
+            self._record(turn, action, arguments, 'unavailable', confirmed)
+            raise ToolInputError(f'{action.name} is not available any more, so it did not run.')
+        try:
+            result = await self._call(action, convert_arguments(action, arguments))
+        except ActionError as error:
+            self._record(turn, action, arguments, 'failed', confirmed, str(error))
+            raise ToolInputError(f'The action failed: {error}') from None
+        except Exception:
+            log.exception('Glimpse action %s failed', action.name)
+            self._record(turn, action, arguments, 'failed', confirmed, 'An error, logged on the server.')
+            raise ToolInputError('The action failed with an error. Tell the user it did not work.') from None
+        undo = None
+        if isinstance(result, Undoable):
+            result, undo = result.result, result.undo
+        text = _result_text(result)
+        if undo is not None:
+            turn.undo[len(turn.actions)] = undo
+        self._record(turn, action, arguments, 'done', confirmed, text, undoable=undo is not None)
+        reread = await self._reread_page(turn)
+        return f'{text}\n\n{reread}'
+
+    def _still_available(self, action: Action) -> bool:
+        try:
+            return action.is_available()
+        except Exception:
+            log.exception('Glimpse action %s: available() failed', action.name)
+            return False
+
+    async def _ask_approval(self, turn: Turn, action: Action, arguments: dict[str, Any]) -> str:
+        """Show the card and wait. Returns approved, declined or expired. Stopping the answer cancels the wait."""
+        async with self._approval_lock:
+            approval_id = secrets.token_urlsafe(12)
+            future: asyncio.Future = asyncio.get_running_loop().create_future()
+            self._approval = (approval_id, future)
+            turn.approval = {'id': approval_id, 'label': action.label, 'description': action.description,
+                             'level': action.level, 'arguments': [list(pair) for pair in action.summary(arguments)]}
+            previous = turn.progress
+            turn.progress = 'Waiting for your approval'
+            self._render(turn, force=True)
+            try:
+                approved = await asyncio.wait_for(future, self.config.approval_timeout)
+                return 'approved' if approved else 'declined'
+            except TimeoutError:
+                return 'expired'
+            finally:
+                self._approval = None
+                turn.approval = None
+                turn.progress = previous
+                self._render(turn, force=True)
+
+    async def _call(self, action: Action, arguments: dict[str, Any]) -> Any:
+        async def call() -> Any:
+            result = action.function(**arguments)
+            if inspect.isawaitable(result):
+                result = await result
+            return result
+
+        if self.run_in_page is not None:
+            return await self.run_in_page(call)
+        return await call()
+
+    async def _reread_page(self, turn: Turn) -> str:
+        """Read the page again after an action, so the read tools and sources see what the user sees now."""
+        page = turn.page
+        if page is None:
+            return ''
+        try:
+            fresh = await self.capture()
+            if self.config.redact:
+                await asyncio.to_thread(_redact_page, fresh, self.config.redact)
+        except Exception:
+            log.exception('Glimpse could not read the page again after an action')
+            return 'The page could not be read again after this action, so the read tools still show it as before.'
+        page.elements, page.notes, page.captured_at = fresh.elements, fresh.notes, fresh.captured_at
+        return ('The page was read again after this action. The page state in the question is from before it, '
+                'and the read tools now return the page as it is.')
+
+    async def undo(self, turn_id: Any, index: Any) -> bool:
+        """Undo one action, when the user clicks its Undo button. Each action can be undone once."""
+        turn = next((turn for turn in self.turns if turn.id == turn_id), None)
+        if turn is None or not isinstance(index, int) or index not in turn.undo:
+            return False
+        undo = turn.undo.pop(index)
+        record = turn.actions[index]
+
+        async def call() -> Any:
+            result = undo()
+            if inspect.isawaitable(result):
+                await result
+
+        try:
+            if self.run_in_page is not None:
+                await self.run_in_page(call)
+            else:
+                await call()
+        except Exception:
+            log.exception('Glimpse could not undo action %s', record.name)
+            turn.actions[index] = replace(record, undoable=False)
+            turn.engine_notices.append(f'Could not undo: {record.label}.')
+        else:
+            turn.actions[index] = replace(record, status='undone', undoable=False)
+            self.history.append(Message('user', f'[The user undid: {record.describe()}]'))
+            self.history.append(Message('assistant', '[Noted.]'))
+            if self.config.on_action is not None:
+                try:
+                    self.config.on_action(turn.actions[index])
+                except Exception:
+                    log.exception('Glimpse on_action hook failed')
+        self._render(turn, force=True)
+        return True
+
+    def _record(self, turn: Turn, action: Action, arguments: dict[str, Any], status: str, confirmed: bool = False,
+                result: str = '', *, undoable: bool = False) -> None:
+        record = ActionRecord(name=action.name, label=action.label, level=action.level, arguments=arguments,
+                              status=status, confirmed=confirmed, result=result[:MAX_RESULT_CHARS], undoable=undoable)
+        turn.actions.append(record)
+        self._render(turn, force=True)
+        if self.config.on_action is not None:
+            try:
+                self.config.on_action(record)
+            except Exception:
+                log.exception('Glimpse on_action hook failed')
 
     def _report_usage(self, turn: Turn, usage: Usage | None) -> None:
         count = self.config.count_tokens

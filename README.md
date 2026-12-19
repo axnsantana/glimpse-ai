@@ -58,6 +58,7 @@ Each one is a small runnable app, and each one runs in the test suite as it ship
 | 09 | [Developer context](https://github.com/axnsantana/glimpse-ai/blob/main/examples/09_developer_context.py) | Adding what the screen cannot show |
 | 10 | [Two users](https://github.com/axnsantana/glimpse-ai/blob/main/examples/10_two_users.py) | Sessions that never see each other |
 | 11 | [Cloud and agents](https://github.com/axnsantana/glimpse-ai/blob/main/examples/11_cloud_and_agents.py) | Vertex AI with a project and region, the council engine, and your own ADK agent |
+| 12 | [Page actions](https://github.com/axnsantana/glimpse-ai/blob/main/examples/12_actions.py) | Letting the assistant change the page, with approval for anything beyond the view |
 
 ## What makes it different
 
@@ -70,6 +71,7 @@ Passing data to a chat function by hand works until users start filtering. Then 
 | **Shows its work** | "What the assistant saw" under each answer, and sources that scroll to the element used |
 | **Safe by default** | Passwords withheld, hidden text ignored, images and external links in answers disabled, sessions isolated. See [what is sent to the model](https://github.com/axnsantana/glimpse-ai/blob/main/docs/security.md#what-is-sent-to-the-model-provider) and how to withhold more |
 | **Your model** | Claude and Gemini, on their APIs or on Vertex AI, OpenAI, local models, a council of models that checks its answers, a Google ADK agent, or your own. No cloud service of ours, and no agent framework required |
+| **Acts when you allow it** | Optional: `view_actions=True` lets it filter, sort, zoom and open tabs, with Undo. Mark your own functions with `@glimpse.action`, and anything beyond a change to the view waits for the user to approve it. See [page actions](https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md) |
 | **Small** | NiceGUI is the only required dependency |
 
 ![The panel beside a host app with its own drawers and hostile CSS](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/existing-layout.png)
@@ -87,6 +89,7 @@ Everything runs in your NiceGUI process. Read [Data flow](https://github.com/axn
 - [Getting started](https://github.com/axnsantana/glimpse-ai/blob/main/docs/getting-started.md)
 - [Choosing a model](https://github.com/axnsantana/glimpse-ai/blob/main/docs/models.md)
 - [Engines: direct, council, ADK and your own](https://github.com/axnsantana/glimpse-ai/blob/main/docs/engines.md)
+- [Page actions](https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md)
 - [Data flow](https://github.com/axnsantana/glimpse-ai/blob/main/docs/data-flow.md)
 - [Visibility policy](https://github.com/axnsantana/glimpse-ai/blob/main/docs/visibility-policy.md): what counts as "seen"
 - [Security and privacy](https://github.com/axnsantana/glimpse-ai/blob/main/docs/security.md)

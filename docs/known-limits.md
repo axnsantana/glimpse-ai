@@ -63,4 +63,4 @@ The tests pass on Python 3.11, but stopping the server at the moment an answer f
 
 ## Not in this version
 
-Actions on the page, a second framework, a second agent framework besides ADK, an AG-UI inbound adapter and `glimpse[mcp]`. See [requirements-status.md](requirements-status.md).
+Actions in the council engine, built-in view actions for `ui.table` and Plotly zoom (see [actions.md](actions.md)), a second framework, a second agent framework besides ADK, an AG-UI inbound adapter and `glimpse[mcp]`. See [requirements-status.md](requirements-status.md).

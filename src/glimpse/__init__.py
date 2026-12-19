@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from .actions import Action, ActionError, ActionRecord, Undoable, action
 from .config import GlimpseConfig, Pricing
 from .engine import Engine, EngineError, Message
 from .engines import AdkEngine, CouncilEngine, DirectEngine, OfflineEngine
@@ -27,6 +28,9 @@ __version__ = '0.3.0'
 
 __all__ = [
     'DEFAULT_SYSTEM_PROMPT',
+    'Action',
+    'ActionError',
+    'ActionRecord',
     'AdkEngine',
     'ChatSession',
     'CouncilEngine',
@@ -44,7 +48,9 @@ __all__ = [
     'TableData',
     'Tool',
     'Turn',
+    'Undoable',
     'Usage',
+    'action',
     'attach',
     'describe',
     'exclude',

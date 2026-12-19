@@ -449,3 +449,113 @@ def test_panel_survives_a_brief_connection_drop(page, serve):
     page.wait_for_timeout(1500)
     assert page.locator('[data-glimpse=panel]').count() == 1
     assert '230' in ask(page, 'Which month has the highest revenue?')
+
+
+def test_actions_view_runs_at_once_and_the_approval_card_runs_only_what_was_allowed(page, serve):
+    page.goto(serve('12'))
+    panel = page.locator('[data-glimpse=panel]')
+    panel.locator('.panel').wait_for()
+    assert 'Now showing 20 orders' in ask(page, 'Show only EMEA')
+    assert 'EMEA' in page.locator('.q-select').inner_text()
+    assert page.locator('.text-h6').inner_text().startswith('20 orders')
+    assert panel.locator('.turn').last.locator('.action.done').inner_text().startswith('Done: Show region')
+
+    box = panel.locator('textarea')
+    box.fill('Flag SO-1003 for review')
+    box.press('Enter')
+    card = panel.locator('.approval')
+    card.wait_for()
+    assert 'Flag an order for review' in card.inner_text() and 'SO-1003' in card.inner_text()
+    page.screenshot(path=SHOTS / 'action-approval.png')
+    card.get_by_role('button', name='Allow', exact=True).click()
+    wait_until_idle(page)
+    assert panel.locator('.approval').count() == 0
+    assert 'SO-1003 is flagged.' in panel.locator('.turn').last.inner_text()
+    page.get_by_role('gridcell', name='Asked in the panel').wait_for()
+
+    page.get_by_text('Allow emailing reports').click()
+    box.fill('Email the report to ana@example.com')
+    box.press('Enter')
+    card.wait_for()
+    assert 'consequential' in card.get_attribute('class')
+    card.get_by_role('button', name="Don't allow").click()
+    wait_until_idle(page)
+    assert 'Declined: Email the report' in panel.locator('.turn').last.inner_text()
+    assert page.get_by_text('Pretending to email').count() == 0
+    assert not page.errors
+
+
+def _js(page, script: str):
+    return page.evaluate(script)
+
+
+def what_was_sent_actions(page) -> str:
+    details = page.locator('[data-glimpse=panel] .turn').first.locator('details')
+    details.locator('summary').click()
+    block = details.locator('pre').first
+    block.wait_for()
+    return block.inner_text()
+
+
+def _undo_last(page) -> None:
+    page.locator('[data-glimpse=panel] .turn').last.locator('.undo').click()
+    page.locator('[data-glimpse=panel] .turn').last.locator('.action.undone').wait_for()
+
+
+def test_view_actions_open_the_tab_filter_sort_zoom_and_undo_in_a_real_browser(page, serve):
+    page.goto(serve('tests/e2e/view_actions_app.py'))
+    page.locator('[data-glimpse=panel] .panel').wait_for()
+    # The grid's own count, as AG Grid only renders the rows that fit on screen.
+    grid_rows = ("() => { const element = document.querySelector('.nicegui-aggrid'); "
+                 "return element && getElement(element) ? getElement(element).api.getDisplayedRowCount() : -1; }")
+
+    # The grid is on a tab that was never opened, so it is not in the browser yet. The action opens the tab first.
+    answer = ask(page, 'filter_table {"column": "Amount", "op": "gt", "value": 120}')
+    assert '9 rows are shown now' in answer, answer
+    assert page.locator('.q-tab--active').inner_text().strip().lower() == 'orders'
+    page.wait_for_function(f"() => ({grid_rows})() === 9")
+    assert '"filterChanged": 1' in page.locator('.events').inner_text(), 'the app heard the filter'
+
+    answer = ask(page, 'filter_table {"column": "Region", "op": "equals", "value": "EMEA"}')
+    assert '3 rows are shown now' in answer, 'filters add up'
+    _undo_last(page)
+    page.wait_for_function(f"() => ({grid_rows})() === 9")
+
+    answer = ask(page, 'sort_table {"column": "Amount", "descending": true}')
+    assert 'high to low' in answer
+    first_order = "() => getElement(document.querySelector('.nicegui-aggrid')).api.getDisplayedRowAtIndex(0).data.order"
+    assert page.evaluate(first_order) == 'SO-1029'
+    _undo_last(page)
+
+    answer = ask(page, 'filter_table {"column": "Order", "op": "equals", "value": "x"}')
+    assert 'ERROR' in answer and 'cannot be filtered' in answer
+
+    # Back on the first turn, Undo puts the filter and the tab back.
+    page.locator('[data-glimpse=panel] .turn').first.locator('.undo').click()
+    page.wait_for_function(f"() => ({grid_rows})() === 30")
+    page.wait_for_function("() => document.querySelector('.q-tab--active').innerText.trim().toLowerCase() === 'charts'")
+
+    answer = ask(page, 'zoom_chart {"start": 50, "end": 100}')
+    assert 'Zoomed Revenue to 50% to 100%' in answer
+    assert '"datazoom": 1' in page.locator('.events').inner_text()
+    answer = ask(page, 'set_series_visible {"pick": 0, "series": "cost", "visible": false}')
+    assert answer.startswith('Hid Cost')
+    legend = "() => getElement(document.querySelector('.nicegui-echart')).chart.getOption().legend[0].selected.Cost"
+    assert page.evaluate(legend) is False
+    _undo_last(page)
+    page.wait_for_function(f"() => ({legend})() === true")
+
+    answer = ask(page, 'set_series_visible {"pick": 1, "series": "South", "visible": false}')
+    assert answer.startswith('Hid South')
+    assert page.evaluate("() => document.querySelector('.js-plotly-plot').data[1].visible") == 'legendonly'
+    _undo_last(page)
+    page.wait_for_function("() => document.querySelector('.js-plotly-plot').data[1].visible === true")
+
+    answer = ask(page, 'open_section {}')
+    assert answer.startswith('Opened'), answer
+    page.wait_for_function("() => document.querySelector('.q-tab--active').innerText.trim().toLowerCase() === 'orders'")
+    _undo_last(page)
+    page.wait_for_function("() => document.querySelector('.q-tab--active').innerText.trim().toLowerCase() === 'charts'")
+    assert 'filter_table' in what_was_sent_actions(page)
+    # Plotly complains when the window resizes while its tab is hidden, as in the test above. Nothing else may fail.
+    assert [error for error in page.errors if 'Resize must be passed a displayed plot' not in error] == []
