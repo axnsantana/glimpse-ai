@@ -27,6 +27,7 @@ from ..events import (
     Usage,
     usage_event,
 )
+from ..images import Image, ToolResult, image_tokens
 from ..page import PageContext
 from ..prompt import default_system_prompt, tool_result_block, user_turn
 from ..tokens import estimate_tokens, truncate_to_tokens
@@ -73,11 +74,36 @@ class Conversation(Protocol):
 
     def add_tool_results(self, results: list[tuple[str, str, bool]]) -> None: ...
 
+    # Optional. A conversation that can send images to its model has this too, and is called right after
+    # add_tool_results with the images each tool call returned, by call ID, in call order:
+    # def add_tool_images(self, images: dict[str, tuple[Image, ...]]) -> None: ...
+
 
 class Provider(Protocol):
     def conversation(self, system: str, messages: list[Message], tools: list[Tool]) -> Conversation: ...
 
     async def aclose(self) -> None: ...
+
+
+OPENAI_VISION_PREFIXES = ('gpt-4o', 'chatgpt-4o', 'gpt-4.1', 'gpt-5', 'gpt-6', 'o3', 'o4')
+
+
+def image_family(model: str | None, base_url: str | None = None) -> str:
+    """Which image token rule a model follows, "claude", "gemini" or "openai", or "" if it may not take images.
+
+    Local and other OpenAI-compatible models are unknown, so they say "" and the developer turns images on with
+    vision=True on attach().
+    """
+    if not model:
+        return ''
+    name, model_name = parse_model(model)
+    if name == 'anthropic' or (name == 'vertex' and model_name.startswith('claude')):
+        return '' if model_name.startswith(('claude-2', 'claude-instant')) else 'claude'
+    if name in ('gemini', 'vertex'):
+        return 'gemini'
+    if name == 'ollama' or base_url:
+        return ''
+    return 'openai' if model_name.startswith(OPENAI_VISION_PREFIXES) else ''
 
 
 def parse_model(model: str) -> tuple[str, str]:
@@ -202,6 +228,16 @@ class DirectEngine:
         self.effort = effort
         self._provider = provider
 
+    @property
+    def image_family(self) -> str:
+        """The image token rule of this engine's model, or "" if it may not take images."""
+        return image_family(self.model, self.base_url)
+
+    @property
+    def accepts_images(self) -> bool:
+        """Whether the look_at tool can be offered. attach(vision=...) overrides it."""
+        return bool(self.image_family)
+
     def system_for(self, page: PageContext) -> str:
         """The system prompt this engine sends for a page."""
         if callable(self.system_prompt):
@@ -234,7 +270,8 @@ class DirectEngine:
         try:
             async for event in tool_loop(provider, system, sent, page, max_tool_rounds=self.max_tool_rounds,
                                          model=self.model or '', trace_parent=trace_parent,
-                                         max_output_tokens=self.max_output_tokens, effort=self.effort):
+                                         max_output_tokens=self.max_output_tokens, effort=self.effort,
+                                         image_family=self.image_family or 'claude'):
                 yield event
         finally:
             if self._provider is None:
@@ -243,14 +280,16 @@ class DirectEngine:
 
 async def tool_loop(provider: Provider, system: str, sent: list[Message], page: PageContext, *,
                     max_tool_rounds: int, model: str, trace_parent: Any = None, max_output_tokens: int = 0,
-                    effort: str = '') -> AsyncIterator[EngineEvent]:
+                    effort: str = '', image_family: str = 'claude') -> AsyncIterator[EngineEvent]:
     """Call the model, run the tools it asks for, and repeat, within the round limit and the budget.
 
-    Actions among the tools ask the user themselves when their level requires it.
+    Actions among the tools ask the user themselves when their level requires it. Images that a tool
+    returns go to the model only if the provider's conversation can send them, and count toward the budget.
     """
     tools = page.tools
     by_name = {tool.name: tool for tool in tools}
     conversation = provider.conversation(system, sent, tools)
+    send_images = getattr(conversation, 'add_tool_images', None)
     trace = telemetry.current()
 
     remaining = page.report.remaining or 0
@@ -295,28 +334,41 @@ async def tool_loop(provider: Provider, system: str, sent: list[Message], page: 
             break
 
         outcomes: list[tuple[str, str, bool]] = []
+        images: dict[str, tuple[Image, ...]] = {}
         for call in result.tool_calls:
             yield ToolCallStart(call.id, call.name)
             if trace is None:
-                content, is_error = await run_tool(by_name, call)
+                output, is_error = await run_tool(by_name, call)
             else:
                 tool = by_name.get(call.name)
                 span = trace.tool_span(call.name, call.id, tool.description if tool else '', parent=trace_parent)
                 with trace.active(span):
-                    content, is_error = await run_tool(by_name, call)
+                    output, is_error = await run_tool(by_name, call)
+            content, returned = (output.text, output.images) if isinstance(output, ToolResult) else (output, ())
             untruncated = content
             content = truncate_to_tokens(content, min(MAX_TOOL_RESULT_TOKENS, max(remaining, 0)), estimate_tokens,
                                          '\n[result truncated to fit the budget]')
+            remaining -= estimate_tokens(content)
+            if returned:
+                cost = sum(image_tokens(image.width, image.height, image_family) for image in returned)
+                if send_images is None:
+                    content += '\n[The image could not be sent, because this model connection does not take images.]'
+                elif cost > remaining:
+                    content += '\n[The image was left out, because it did not fit in the remaining budget.]'
+                else:
+                    images[call.id] = returned
+                    remaining -= cost
             if trace is not None:
                 trace.tool_done(span, arguments=call.arguments, result=content, is_error=is_error,
-                                truncated=content != untruncated)
-            remaining -= estimate_tokens(content)
+                                truncated=content != untruncated, images=len(images.get(call.id, ())))
             outcomes.append((call.id, tool_result_block(content), is_error))
             yield ToolCallEnd(call.id)
             yield ToolCallResult(call.id, content)
             yield tool_call_record(call.name, call.arguments, is_error)
         yield StepStarted('Thinking')
         conversation.add_tool_results(outcomes)
+        if images and send_images is not None:
+            send_images(images)
     yield usage_event(Usage(input_tokens=input_tokens, output_tokens=output_tokens, model=model))
 
 
@@ -328,7 +380,7 @@ def tool_call_record(name: str, arguments: Any, is_error: bool) -> Custom:
                                         'error': 'yes' if is_error else ''})
 
 
-async def run_tool(tools: dict[str, Tool], call: ToolCall) -> tuple[str, bool]:
+async def run_tool(tools: dict[str, Tool], call: ToolCall) -> tuple[str | ToolResult, bool]:
     tool = tools.get(call.name)
     if tool is None:
         return f'Unknown tool: {call.name}', True

@@ -10,7 +10,7 @@ A NiceGUI maintainer confirmed the status of `props`, `classes`, `style`, `Slot.
 | `client.run_javascript()`, `client.on_delete()`, `app.on_connect()` | The probe, cancelling on close, module-level attach | Public |
 | `element.slots`, `slot.children`, `element.parent_slot`, `element.descendants()`, `element.visible` | The walk, finding a nearby label | Public attributes, lightly documented |
 | `element.html_id` | Scrolling to a cited element | Public |
-| `ui.table.rows`, `.columns`, `.selected`, `.pagination`, `.filter`, `ui.aggrid.options`, `ui.echart.options`, `ui.plotly.figure`, `ui.pyplot.fig`, `.value`, `.text`, `.content` | Reading elements | Public |
+| `ui.table.rows`, `.columns`, `.selected`, `.pagination`, `.filter`, `ui.aggrid.options`, `ui.echart.options`, `ui.plotly.figure`, `ui.pyplot.fig`, `ui.matplotlib.figure`, `.value`, `.text`, `.content` | Reading elements, and rendering matplotlib figures for screenshots | Public |
 | `element.props` | Labels and input types. `panel.py` also sets its own props, the usual way to write a component | Public. Returns the same `Props` dict as the private `_props` |
 | `element.classes`, `element.style` | Detecting CSS-hidden content | Public. A `Classes` list and a `Style` dict, the same objects as the private attributes |
 | `Slot.get_stack()` | Telling a page function from module level, without the side effect of `ui.context` creating a script-mode client | Public but undocumented, in `_compat.py` |
@@ -25,6 +25,8 @@ A NiceGUI maintainer confirmed the status of `props`, `classes`, `style`, `Slot.
 | `.api` on the grid component | AG Grid's public API | The component attribute is internal, and the API is public |
 | `.chart` on the echart component | ECharts' public `getOption()` | The component attribute is internal, and the API is public |
 | `.$el` on the plotly component, with `.layout` and `.data` | Plotly's documented graph div properties | The Vue attribute is standard |
+| `.renderer`, `.scene` and `.camera` on the scene component | Rendering a `ui.scene` once more right before a screenshot, because WebGL clears its buffer after each frame | Internal component attributes. If they change, the scene is drawn as it is, which may be blank |
+| `document.getElementById(element.html_id)` | Finding the DOM node of an element to capture, and of withheld parts to paint over | `html_id` is public |
 | `body--dark` class | Following dark mode | Quasar's documented class |
 | `.q-header`, `.q-footer`, `.q-drawer--right` | Making room for the panel | Quasar class names, not a stable API |
 

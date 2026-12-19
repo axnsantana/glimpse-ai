@@ -559,3 +559,57 @@ def test_view_actions_open_the_tab_filter_sort_zoom_and_undo_in_a_real_browser(p
     assert 'filter_table' in what_was_sent_actions(page)
     # Plotly complains when the window resizes while its tab is hidden, as in the test above. Nothing else may fail.
     assert [error for error in page.errors if 'Resize must be passed a displayed plot' not in error] == []
+
+
+def _inspected_image(page):
+    """The image the last answer sent, decoded from the inspector, as pixel colours and their counts."""
+    image_module = pytest.importorskip('PIL.Image')
+    details = page.locator('[data-glimpse=panel] .turn').last.locator('details')
+    details.locator('summary').click()
+    picture = details.locator('.images canvas[data-drawn=true]').first
+    picture.wait_for()
+    source = picture.evaluate('(canvas) => canvas.toDataURL("image/png")')
+    import base64
+    import io
+
+    image = image_module.open(io.BytesIO(base64.b64decode(source.split(',', 1)[1]))).convert('RGB')
+    return {color: count for count, color in image.getcolors(1 << 24)}
+
+
+def _share(colors: dict, test) -> float:
+    return sum(count for color, count in colors.items() if test(*color)) / sum(colors.values())
+
+
+def test_screenshots_capture_real_widgets_with_withheld_parts_painted_over(page, serve):
+    page.goto(serve('tests/e2e/screenshots_app.py'))
+    page.locator('[data-glimpse=panel] .panel').wait_for()
+    red = lambda r, g, b: r > 240 and g < 30 and b < 30  # noqa: E731
+
+    # An ECharts canvas, Plotly's SVG, and a three.js scene, which clears its WebGL buffer after each frame.
+    assert ask(page, 'look chart').startswith('IMAGE chart-')
+    assert _share(_inspected_image(page), red) > 0.05
+    assert ask(page, 'look magenta-plot').startswith('IMAGE magenta-plot')
+    assert _share(_inspected_image(page), lambda r, g, b: r > 240 and g < 30 and b > 240) > 0.05
+    assert ask(page, 'look 3d scene').startswith('IMAGE 3d-scene-')
+    assert _share(_inspected_image(page), lambda r, g, b: g > 200 and r < 60 and b < 60) > 0.005
+
+    # A matplotlib figure is rendered on the server, as a PNG.
+    answer = ask(page, 'look units-plot')
+    assert answer.startswith('IMAGE units-plot') and 'image/png' in answer
+    assert _share(_inspected_image(page), lambda r, g, b: b > 240 and r < 30 and g < 30) > 0.1
+
+    # Mermaid's labels are HTML inside its SVG, which would block the capture, so they become SVG text.
+    assert ask(page, 'look flow').startswith('IMAGE flow')
+
+    # Of the two pictures in the card, the withheld one is painted grey.
+    assert ask(page, 'look badge').startswith('IMAGE badge')
+    colors = _inspected_image(page)
+    grey = _share(colors, lambda r, g, b: r == g == b == 128)
+    assert grey > 0.05 and abs(grey - _share(colors, red)) < 0.03, 'one red picture, and one painted over'
+
+    # A map with no tiles, as this test has no network, still shows its marker.
+    assert ask(page, 'look world').startswith('IMAGE world')
+
+    assert 'has not allowed images of it' in ask(page, 'look private-photo')
+    assert 'not on screen (inactive tab)' in ask(page, 'look depots')
+    assert not page.errors

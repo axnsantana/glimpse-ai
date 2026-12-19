@@ -14,6 +14,7 @@ from typing import Any
 
 from ..engine import EngineError, Message
 from ..events import EngineEvent, StepStarted, TextMessageContent
+from ..images import Image
 from ..tools import Tool
 from .direct import GoogleCloud, RoundResult, ToolCall, google_auth_error
 
@@ -186,6 +187,14 @@ class _AnthropicConversation:
             {'type': 'tool_result', 'tool_use_id': call_id, 'content': content, **({'is_error': True} if error else {})}
             for call_id, content, error in results
         ]})
+
+    def add_tool_images(self, images: dict[str, tuple[Image, ...]]) -> None:
+        """Images go inside the tool result that returned them, after its text, as Claude reads screenshots."""
+        for block in self.messages[-1]['content']:
+            if block.get('type') == 'tool_result' and block['tool_use_id'] in images:
+                block['content'] = [{'type': 'text', 'text': block['content']}, *(
+                    {'type': 'image', 'source': {'type': 'base64', 'media_type': image.mime, 'data': image.base64}}
+                    for image in images[block['tool_use_id']])]
 
 
 def _echoable(content: list[Any]) -> list[Any]:

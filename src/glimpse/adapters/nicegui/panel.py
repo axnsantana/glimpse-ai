@@ -10,8 +10,11 @@ from nicegui.element import Element
 
 from ...config import GlimpseConfig
 from ...engine import Engine
+from ...images import Image
+from ...page import ElementSnapshot
 from ...session import ChatSession, Turn
 from .capture import capture_page
+from .screenshot import capture_element
 from .view_actions import view_actions
 
 
@@ -41,7 +44,8 @@ class GlimpsePanel(Element, component='panel.js'):
         }
         self.inspector = inspector
         self.session = ChatSession(engine, config, lambda: capture_page(client, self.session.config), self._send_turn,
-                                   run_in_page=self._run_in_page, page_actions=self._view_actions)
+                                   run_in_page=self._run_in_page, page_actions=self._view_actions,
+                                   screenshot=self._screenshot)
         self.on('glimpse_send', lambda event: self.ask(str(event.args.get('text', ''))))
         self.on('glimpse_cancel', lambda _: self.session.cancel())
         self.on('glimpse_clear', lambda _: self._clear())
@@ -60,6 +64,9 @@ class GlimpsePanel(Element, component='panel.js'):
     def _view_actions(self, page: Any) -> list[Any]:
         allowed = self.session.config.view_actions
         return view_actions(self.client, page, allowed) if allowed else []
+
+    async def _screenshot(self, snapshot: ElementSnapshot, longest: int) -> Image:
+        return await capture_element(self.client, snapshot, longest, self.session.config.exclude_fields)
 
     async def _undo(self, event: Any) -> None:
         await self.session.undo(event.args.get('turn'), event.args.get('index'))

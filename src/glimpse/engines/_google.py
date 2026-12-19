@@ -15,6 +15,7 @@ from typing import Any
 
 from ..engine import EngineError, Message
 from ..events import EngineEvent, StepStarted, TextMessageContent
+from ..images import Image
 from ..tools import Tool
 from .direct import GoogleCloud, RoundResult, ToolCall, google_auth_error
 
@@ -78,6 +79,15 @@ class GeminiProvider:
         await self.client.aio.aclose()
 
 
+def _takes_images_in_function_responses(model: str) -> bool:
+    """Gemini 3 and later read images returned by a function. The "latest" aliases point at Gemini 3 models."""
+    name = model.rsplit('/', 1)[-1]
+    if name.endswith('-latest'):
+        return True
+    version = name.removeprefix('gemini-').split('-', 1)[0].split('.', 1)[0]
+    return version.isdigit() and int(version) >= 3
+
+
 class _GeminiConversation:
     def __init__(self, provider: GeminiProvider, system: str, messages: list[Message], tools: list[Tool]) -> None:
         types = provider.types
@@ -94,6 +104,8 @@ class _GeminiConversation:
         ])] if tools else []
         self._calls: dict[str, tuple[str, str | None]] = {}
         """Call ID to the tool name, and the ID Gemini gave, if it gave one."""
+        self._result_ids: list[str] = []
+        """The call IDs of the last tool results, in the order of their parts."""
 
     def _config(self, use_tools: bool) -> Any:
         types = self.provider.types
@@ -180,6 +192,7 @@ class _GeminiConversation:
 
     def add_tool_results(self, results: list[tuple[str, str, bool]]) -> None:
         types = self.provider.types
+        self._result_ids = [call_id for call_id, _, _ in results]
         # All results go back in one user turn, in the order of the calls.
         self.contents.append(types.Content(role='user', parts=[
             types.Part(function_response=types.FunctionResponse(
@@ -189,3 +202,20 @@ class _GeminiConversation:
             ))
             for call_id, content, error in results
         ]))
+
+    def add_tool_images(self, images: dict[str, tuple[Image, ...]]) -> None:
+        """Gemini 3 takes images inside a function response. Older models get them as parts of the same turn."""
+        types = self.provider.types
+        native = _takes_images_in_function_responses(self.provider.model)
+        turn = self.contents[-1]
+        extra: list[Any] = []
+        for call_id, part in zip(self._result_ids, turn.parts, strict=False):
+            if call_id not in images:
+                continue
+            if native:
+                part.function_response.parts = [types.FunctionResponsePart(inline_data=types.FunctionResponseBlob(
+                    mime_type=image.mime, data=image.data)) for image in images[call_id]]
+            else:
+                extra.extend(types.Part(inline_data=types.Blob(mime_type=image.mime, data=image.data))
+                             for image in images[call_id])
+        turn.parts.extend(extra)

@@ -78,7 +78,9 @@ def _element_lines(element: ElementSnapshot, detail: Detail) -> list[str]:
     if element.hidden_reason:
         head += f' (not visible: {_clip(element.hidden_reason, 120)})'
     if not element.readable:
-        head += ' (no readable data)'
+        head += ' (no readable data, look_at can show it)' if element.can_look else ' (no readable data)'
+    elif element.can_look:
+        head += ' (look_at can show it)'
     if element.has_value:
         head += f' = {_clip(_value_text(element.value), detail.text)}'
     if element.text and not detail.manifest_only:

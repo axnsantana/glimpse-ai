@@ -13,6 +13,8 @@ This is version 0.3, and these are the limits we know of.
 
 **Not tested with a real provider:**
 
+- **Screenshots.** No image has reached a real model. Each provider's format was checked against a local server that speaks its wire format, and the capture against real widgets in Chrome. How well models read these images, and whether Gemini 3 bills them at the 1,120 tokens Glimpse reserves, is unknown. Gemini 2.x gets images as a separate part of the turn, which its documentation does not cover.
+
 - **OpenAI.** The code runs against the real SDK and a local server that imitates the API, but no request has reached OpenAI. The `gpt-5` default is an assumption.
 - **Local models.** `ollama:` was only tested against the same local server, so the quality drop from a cloud model is unknown.
 - **Other Claude models.** Only Opus 5.5 was run. The fallback path was never triggered by a real refusal.
@@ -32,7 +34,8 @@ This is version 0.3, and these are the limits we know of.
 - **Computed AG Grid columns** (`valueGetter`) and Quasar columns with a function as `field` cannot be read. The assistant is told which ones.
 - **`ui.table` filter and sort** are reproduced on the server using Quasar's default rules, so a custom `sort` or `filter-method` on the client will not match.
 - **Above 50,000 displayed grid rows**, the probe reports only the first 50,000, and the context says so.
-- **Widgets without readable data:** `ui.leaflet`, `ui.scene`, `ui.image`, `ui.video`, `ui.audio`, `ui.highchart`, `ui.altair`, `ui.anywidget`, `ui.xterm` and unknown custom components appear only as "no readable data". Screenshots (CAP-8) are not implemented. You can add support for a widget with `glimpse.register_extractor()`.
+- **Widgets without readable data:** `ui.leaflet`, `ui.scene`, `ui.image`, `ui.video`, `ui.audio`, `ui.highchart`, `ui.altair`, `ui.anywidget`, `ui.xterm` and unknown custom components appear only as "no readable data". With `screenshots=` on, the assistant can look at an image of them instead ([screenshots.md](screenshots.md)). You can add support for a widget with `glimpse.register_extractor()`.
+- **Screenshots draw only an element's graphics:** its canvases, pictures, SVG drawings and video frame. HTML text and controls inside it, such as a Leaflet popup or the labels of a `ui.scene`, are left out, and the model is told. Pictures from a site without CORS headers, and pictures that failed to load, are left out too. Only elements on screen can be captured. Firefox and Safari have not been tried.
 - **`ui.pyplot`** reads line data and titles only, not bars or scatter plots.
 - **Unusual ECharts or Plotly data shapes** may read as empty or partial, for example custom series. Check the inspector.
 - **Colour-based hiding**, such as white text on white, is not detected.
