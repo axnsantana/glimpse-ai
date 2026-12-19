@@ -198,6 +198,20 @@ async def test_timeout_gives_up_with_a_message():
     assert turn.status == 'error' and 'too long' in turn.error
 
 
+async def test_timeout_measures_silence_after_the_latest_event():
+    async def engine(messages, page):
+        await asyncio.sleep(0.05)
+        yield 'first '
+        await asyncio.sleep(0.05)
+        yield 'second '
+        await asyncio.sleep(0.1)
+        yield 'last'
+
+    session = session_with(engine, request_timeout=0.2, heartbeat=0.01)
+    turn = await run(session)
+    assert turn.status == 'done' and turn.text == 'first second last'
+
+
 async def test_progress_heartbeat_during_silence():
     updates = []
 

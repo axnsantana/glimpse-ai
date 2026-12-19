@@ -262,7 +262,7 @@ class ChatSession:
             except StopAsyncIteration:
                 return _END
 
-        started = time.monotonic()
+        last_event = time.monotonic()
         pending: asyncio.Task | None = None
         try:
             while True:
@@ -271,7 +271,7 @@ class ChatSession:
                     done, _ = await asyncio.wait({pending}, timeout=self.config.heartbeat)
                     if done:
                         break
-                    elapsed = time.monotonic() - started
+                    elapsed = time.monotonic() - last_event
                     if elapsed > self.config.request_timeout:
                         raise TimeoutError
                     if not turn.text:
@@ -279,6 +279,7 @@ class ChatSession:
                         self._render(turn, force=True)
                 item = pending.result()
                 pending = None
+                last_event = time.monotonic()
                 if item is _END:
                     return
                 yield item
