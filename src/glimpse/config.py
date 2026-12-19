@@ -54,6 +54,16 @@ class GlimpseConfig:
     on_action: Callable[[ActionRecord], Any] | None = None
     telemetry: Any = None
     """A resolved glimpse.Telemetry, or None when telemetry is off."""
+    screenshots: str | None = None
+    """None (off), "unreadable" for widgets with no readable data, or "all" for readable charts and images too."""
+    max_screenshots: int = 2
+    """The most images one answer may look at."""
+    screenshot_size: int = 1024
+    """The longest edge of an image, in pixels. Larger crops are scaled down before they leave the browser."""
+    redact_image: Callable[..., Any] | None = None
+    """Runs on each image before it is sent: (bytes, ElementSnapshot) -> bytes, or None to withhold it."""
+    vision: bool | None = None
+    """Whether the model takes images. None asks the engine, which knows the common cloud models."""
 
     def __post_init__(self) -> None:
         if self.budget < MIN_BUDGET:
@@ -74,6 +84,14 @@ class GlimpseConfig:
         if clashes:
             raise ValueError(f'Action names must be unique and differ from the read tools and the view actions: '
                              f'{", ".join(clashes)}.')
+        from .images import MAX_SCREENSHOT_SIZE, MIN_SCREENSHOT_SIZE, SCREENSHOT_MODES
+
+        if self.screenshots is not None and self.screenshots not in SCREENSHOT_MODES:
+            raise ValueError(f'screenshots must be False, True, "unreadable" or "all", got {self.screenshots!r}.')
+        if self.max_screenshots < 1:
+            raise ValueError('max_screenshots must be at least 1.')
+        if not MIN_SCREENSHOT_SIZE <= self.screenshot_size <= MAX_SCREENSHOT_SIZE:
+            raise ValueError(f'screenshot_size must be between {MIN_SCREENSHOT_SIZE} and {MAX_SCREENSHOT_SIZE} pixels.')
         if self.max_actions_per_answer < 1:
             raise ValueError('max_actions_per_answer must be at least 1.')
 

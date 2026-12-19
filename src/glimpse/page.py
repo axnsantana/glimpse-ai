@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from .images import Image
     from .tools import Tool
 
 WITHHELD_VALUE = '[withheld]'
@@ -123,6 +124,10 @@ class ElementSnapshot:
     """Brings the element on screen, for example by opening its tab. Set by the adapter when it can."""
     handle: Any = field(default=None, repr=False, compare=False)
     """The adapter's own reference to the element, such as its NiceGUI ID, for view actions. Never sent to a model."""
+    screenshot: bool | None = None
+    """The developer's choice for this element: True allows images of it, False never. None follows screenshots=."""
+    can_look: bool = False
+    """Whether the look_at tool can show this element now. Set for each request, never by an adapter."""
 
 
 @dataclass
@@ -170,6 +175,10 @@ class PageContext:
     report: ContextReport = field(default_factory=ContextReport)
     actions: list[Tool] = field(default_factory=list, repr=False, compare=False)
     """Actions the assistant may call on this page, if the developer declared any (ACT-1)."""
+    read_tools: list[Tool] = field(default_factory=list, repr=False, compare=False)
+    """Read-only tools the session adds for this request, such as look_at when screenshots are on."""
+    screenshot: Callable[[str], Awaitable[Image]] | None = field(default=None, repr=False, compare=False)
+    """Captures one element as an image, with the developer's screenshot settings applied. None when they are off."""
 
     def element(self, element_id: str) -> ElementSnapshot | None:
         for element in self.elements:
@@ -191,12 +200,24 @@ class PageContext:
 
         return page_block(self)
 
+    async def capture(self, element_id: str) -> Image:
+        """An image of one element as the user sees it now, for engines of your own (CAP-8).
+
+        Follows the same rules as the look_at tool: screenshots must be on, and the element must be
+        on screen and allowed. Raises ImageError with a reason otherwise.
+        """
+        from .images import ImageError
+
+        if self.screenshot is None:
+            raise ImageError('Screenshots are off for this page. Pass screenshots= to glimpse.attach().')
+        return await self.screenshot(element_id)
+
     @property
     def tools(self) -> list[Tool]:
         """Read-only tools that fetch more of this snapshot on demand, then any actions."""
         from .tools import page_tools
 
-        return [*page_tools(self), *self.actions]
+        return [*page_tools(self), *self.read_tools, *self.actions]
 
     def read_only(self) -> PageContext:
         """The same snapshot without actions, for an engine that must only read, such as the council."""

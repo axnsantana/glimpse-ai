@@ -19,7 +19,7 @@ Claude Opus 5.5 has been run live on Anthropic's API, and Gemini on Vertex AI ha
 | CAP-5 | SHOULD, prov. | Done | `test_probe_reads_real_chart_zoom_and_legend` (e2e). Spike S1's formal bake-off against DOM and screenshots was not run |
 | CAP-6 | SHOULD | Done | `[kind-id]` on each entry, or your own with `describe(id=)` |
 | CAP-7 | MUST | Done | [visibility-policy.md](visibility-policy.md), `test_visibility_policy_*`, `test_inactive_tabs_are_read_by_default_and_marked_as_not_on_screen`, `test_collapsed_expansions_and_carousel_slides_are_read_by_default_too`, `test_carousels_and_collapsed_sections_are_read_and_their_sources_open_them` (e2e), `test_other_tabs_are_read_with_the_filters_left_on_them_and_a_source_opens_its_tab` (e2e) |
-| CAP-8 | MAY | Not done | Screenshots. Unreadable widgets say so instead |
+| CAP-8 | MAY | Done, not run on a real model | Off unless `screenshots=` is passed: `test_screenshots_are_off_by_default_and_nothing_mentions_them`. Offered only for allowed elements on screen, to models that take images: `test_look_at_is_offered_for_unreadable_widgets_on_screen_only`, `test_look_at_needs_a_model_that_takes_images`. Real widgets captured in Chrome, with withheld parts painted over: `test_screenshots_capture_real_widgets_with_withheld_parts_painted_over` (e2e). Wire formats against local servers: `test_anthropic_gets_the_image_inside_the_tool_result`, `test_openai_gets_the_image_in_a_user_message_after_the_tool_message`, `test_gemini_gets_the_image_in_the_function_response_from_gemini_3` |
 | CAP-9 | SHOULD | Done | `serializer=`, `json_serializer` |
 
 ## Context size and budget

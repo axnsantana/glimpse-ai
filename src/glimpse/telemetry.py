@@ -467,9 +467,13 @@ class TurnTrace:
             attributes[TOOL_DESCRIPTION] = description
         return self.start(f'execute_tool {name}', attributes, parent=parent)
 
-    def tool_done(self, span: Any, *, arguments: Any, result: str, is_error: bool, truncated: bool) -> None:
+    def tool_done(self, span: Any, *, arguments: Any, result: str, is_error: bool, truncated: bool,
+                  images: int = 0) -> None:
         self.tool_calls += 1
         attributes: dict[str, Any] = {'glimpse.tool.truncated': truncated}
+        if images:
+            # Only the count. Image bytes never go to traces, whatever the content setting.
+            attributes['glimpse.tool.images'] = images
         element_id = arguments.get('element_id') if isinstance(arguments, dict) else None
         if isinstance(element_id, str) and element_id:
             attributes['glimpse.tool.element_id'] = element_id

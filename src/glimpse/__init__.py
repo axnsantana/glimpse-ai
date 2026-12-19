@@ -18,6 +18,7 @@ from .config import GlimpseConfig, Pricing
 from .engine import Engine, EngineError, Message
 from .engines import AdkEngine, CouncilEngine, DirectEngine, OfflineEngine
 from .events import Usage
+from .images import Image, ImageError, ToolResult
 from .page import ElementSnapshot, PageContext, Series, TableData
 from .prompt import DEFAULT_SYSTEM_PROMPT
 from .serialize import Detail, json_serializer, text_serializer
@@ -41,6 +42,8 @@ __all__ = [
     'Engine',
     'EngineError',
     'GlimpseConfig',
+    'Image',
+    'ImageError',
     'Message',
     'OfflineEngine',
     'PageContext',
@@ -49,6 +52,7 @@ __all__ = [
     'TableData',
     'Telemetry',
     'Tool',
+    'ToolResult',
     'Turn',
     'Undoable',
     'Usage',
@@ -91,6 +95,7 @@ def describe(
     description: str | Callable[[], str] | None = None,
     value: Any = None,
     available: bool | Callable[[], bool] = True,
+    screenshot: bool | None = None,
 ) -> Any:
     """Add what the screen cannot show to one element. All of this is extractable by end users (SEC-6).
 
@@ -99,10 +104,13 @@ def describe(
     :param description: explains the element, as text or a function returning text
     :param value: extra data, or a function read at ask time
     :param available: False withholds the element. A function lets it come and go
+    :param screenshot: True lets the assistant see an image of this element, even with screenshots off on attach().
+        False never sends an image of it. None follows attach(screenshots=...)
     :return: the element
     """
     meta = dict(getattr(element, '_glimpse_meta', {}))
-    meta.update({'id': id, 'label': label, 'description': description, 'value': value, 'available': available})
+    meta.update({'id': id, 'label': label, 'description': description, 'value': value, 'available': available,
+                 'screenshot': screenshot})
     element._glimpse_meta = meta
     return element
 

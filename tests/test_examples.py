@@ -490,3 +490,20 @@ async def test_13_each_question_is_traced_without_page_text(open_example):
         names = [row['span'] for row in table.rows]
         assert 'invoke_agent glimpse' in names and 'glimpse.capture' in names
         assert 'Americas' not in str(table.rows), 'content="none" records no page text'
+
+
+async def test_14_looks_at_widgets_with_no_readable_data_and_never_at_the_withheld_photo(open_example):
+    async with open_example('14') as user:
+        await user.open('/')
+        panel = panel_of(user)
+        turn = await ask(panel, 'Which region sold more units?')
+        assert turn.status == 'done', turn.error
+        rendered = turn.page.rendered
+        for kind in ('map', '3d scene', 'chart'):
+            line = next(line for line in rendered.splitlines() if f'] {kind}' in line)
+            assert 'look_at can show it' in line, line
+        assert 'look_at' not in next(line for line in rendered.splitlines() if 'Manager photo' in line)
+        # The matplotlib chart is rendered on the server, so this works without a browser.
+        image, = turn.images
+        assert image['mime'] == 'image/png' and image['label'] == 'Units sold'
+        assert 'What the assistant saw' in turn.text

@@ -26,6 +26,7 @@ from typing import Any
 from .. import telemetry
 from ..engine import EngineError, Message
 from ..events import EngineEvent, StepStarted, TextMessageContent, ToolCallEnd, ToolCallResult, ToolCallStart, Usage, usage_event
+from ..images import ToolResult
 from ..page import PageContext
 from ..prompt import default_system_prompt, tool_result_block, user_turn
 from ..tokens import estimate_tokens, truncate_to_tokens
@@ -252,6 +253,9 @@ def _adk_tool(tool: Tool, budget: _ToolBudget) -> Any:
             try:
                 # Read tools go to a worker thread. Actions run on the event loop and ask the user when needed.
                 content, error = await tool.run(args), False
+                if isinstance(content, ToolResult):
+                    # ADK tools return dicts, so images do not reach an ADK agent in this version.
+                    content = content.text + '\n[The image could not be sent to this agent.]'
             except ToolInputError as problem:
                 content, error = str(problem), True
             fitted = budget.fit(content)

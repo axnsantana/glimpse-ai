@@ -46,7 +46,8 @@ Glimpse has no hosted service, and sends nothing to telemetry unless you pass `t
 ## What is sent for each question
 
 - **System prompt:** static instructions, with no page data in it
-- **Tool definitions:** four read-only tools
+- **Tool definitions:** four read-only tools, a fifth, `look_at`, when [screenshots](screenshots.md) are on and the model takes images, and any actions you declared
+- **Images,** only when the model calls `look_at`: one element, captured in the user's browser or rendered on the server, inside that answer's tool results and never in the history
 - **History:** earlier questions and answers as text, newest first until the budget runs out
 - **The latest user message:** the developer context and page state, fenced as data, then the question. By default, the page state holds what is on screen and the content of inactive tabs, slides and collapsed expansions, marked as not visible. [security.md](security.md#what-is-sent-to-the-model-provider) lists what is and is not sent, and how to control it
 

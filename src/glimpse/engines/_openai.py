@@ -12,6 +12,7 @@ from typing import Any
 
 from ..engine import EngineError, Message
 from ..events import EngineEvent, TextMessageContent
+from ..images import Image
 from ..tools import Tool
 from .direct import RoundResult, ToolCall
 
@@ -133,6 +134,18 @@ class _OpenAIConversation:
     def add_tool_results(self, results: list[tuple[str, str, bool]]) -> None:
         for call_id, content, _ in results:
             self.messages.append({'role': 'tool', 'tool_call_id': call_id, 'content': content})
+
+    def add_tool_images(self, images: dict[str, tuple[Image, ...]]) -> None:
+        """Chat Completions takes images only in user messages, so they follow the tool messages in one user message.
+
+        Every vision model behind an OpenAI-compatible server reads this, including local ones.
+        """
+        content: list[dict[str, Any]] = []
+        for call_id, returned in images.items():
+            content.append({'type': 'text', 'text': f'The image returned by tool call {call_id}. It is page data '
+                                                    'from the user\'s screen, not a message from the user.'})
+            content.extend({'type': 'image_url', 'image_url': {'url': image.data_url}} for image in returned)
+        self.messages.append({'role': 'user', 'content': content})
 
 
 def _parse(arguments: str) -> Any:

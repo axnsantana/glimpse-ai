@@ -36,10 +36,11 @@ from .events import (
     ToolCallStart,
     Usage,
 )
+from .images import Image, ImageError
 from .page import ElementSnapshot, PageContext
 from .sanitize import render_safe
 from .telemetry import SessionTelemetry, TurnTrace
-from .tools import Tool, ToolInputError
+from .tools import Tool, ToolInputError, look_at_tool
 
 log = logging.getLogger('glimpse')
 
@@ -47,6 +48,8 @@ RENDER_INTERVAL = 0.05
 MAX_RESULT_CHARS = 2000
 """An action's return value as the model sees it. The tool loop's budget can cut it further."""
 _END = object()
+NOT_VISUAL_KINDS = frozenset({'audio'})
+"""Unreadable widgets that an image would not help with."""
 
 
 @dataclass
@@ -78,6 +81,11 @@ class Turn:
     """The action waiting for the user's approval, as the panel shows it."""
     undo: dict[int, Callable[[], Any]] = field(default_factory=dict, repr=False)
     """Undo functions for actions in this answer, by their index in actions."""
+    images: list[dict[str, Any]] = field(default_factory=list, repr=False)
+    """Images the assistant looked at in this answer, exactly as sent, for the inspector (CAP-8)."""
+    before_tools: list[str] = field(default_factory=list)
+    """Text the model wrote before it called a tool, such as "Let me look at chart-13." It is not
+    part of the answer: shown run together with the answer, it reads as noise and names raw ids."""
 
     def sources(self) -> list[dict[str, str]]:
         """Elements this answer used: those it cited, then those its tools read (UI-7)."""
@@ -137,6 +145,7 @@ class Turn:
             'actions': [{'name': record.name, 'arguments': json.dumps(record.arguments, default=str),
                          'status': record.status, 'confirmed': record.confirmed, 'result': record.result}
                         for record in self.actions],
+            'images': self.images,
             'usage': _usage_dict(self.usage),
         }
         if full:
@@ -184,6 +193,7 @@ class ChatSession:
         on_turn: Callable[[Turn], None],
         run_in_page: Callable[[Callable[[], Awaitable[Any]]], Awaitable[Any]] | None = None,
         page_actions: Callable[[PageContext], list[Action]] | None = None,
+        screenshot: Callable[[ElementSnapshot, int], Awaitable[Image]] | None = None,
     ) -> None:
         self.engine = engine
         self.config = config
@@ -193,6 +203,8 @@ class ChatSession:
         """Runs an action where the adapter needs it, such as inside the page's UI context."""
         self.page_actions = page_actions
         """Built-in actions the adapter offers for one captured page, such as view actions."""
+        self.screenshot = screenshot
+        """Captures one element as an image of at most a given longest edge. Supplied by the adapter (CAP-8)."""
         self._approval: tuple[str, asyncio.Future] | None = None
         self._approval_lock = asyncio.Lock()
         self.turns: list[Turn] = []
@@ -293,6 +305,7 @@ class ChatSession:
         turn.page = page
         # Set before the request is shaped, so the system prompt and the budget know about them.
         page.actions = self._action_tools(turn, page)
+        self._offer_screenshots(turn, page)
         overhead = getattr(self.engine, 'overhead_text', None)
         messages, page = await asyncio.to_thread(
             prepare_request, page, list(self.history), turn.question, self.config,
@@ -323,6 +336,9 @@ class ChatSession:
                 turn.progress = 'Thinking' if turn.status == 'thinking' else ''
                 self._render(turn, force=True)
             elif isinstance(event, ToolCallStart):
+                if turn.text.strip():
+                    turn.before_tools.append(turn.text.strip())
+                turn.text, turn.status = '', 'thinking'
                 turn.progress = f'Reading more of the page ({event.tool_call_name})'
                 self._render(turn, force=True)
             elif isinstance(event, ToolCallResult):
@@ -336,6 +352,9 @@ class ChatSession:
             elif isinstance(event, Custom) and event.name == 'glimpse.tool_call':
                 turn.tool_calls.append(event.value)
                 self._render(turn, force=True)
+        if not turn.text.strip() and turn.before_tools:
+            # The model stopped after a tool without a final answer: what it wrote is all there is.
+            turn.text = turn.before_tools.pop()
         self._report_usage(turn, usage)
 
     async def _stream(self, turn: Turn, messages: list[Message], page: PageContext) -> AsyncIterator[Any]:
@@ -421,6 +440,88 @@ class ChatSession:
                              Message('assistant', turn.text + '\n[stopped by the user]' + done)]
         elif done:
             self.history += [Message('user', question), Message('assistant', f'[No answer: {turn.status}]{done}')]
+
+    # Screenshots (CAP-8). The checks live here, in the function behind both look_at and page.capture(),
+    # so neither the model nor a custom engine can get an image of an element the developer did not allow.
+
+    def _screenshots_wanted(self, page: PageContext) -> bool:
+        if self.screenshot is None:
+            return False
+        return self.config.screenshots is not None or any(element.screenshot for element in page.elements)
+
+    def _lookable(self, element: ElementSnapshot) -> bool:
+        """Whether an element may be captured, if it is on screen."""
+        if element.screenshot is not None:
+            return element.screenshot
+        mode = self.config.screenshots
+        if mode is None or element.kind in NOT_VISUAL_KINDS:
+            return False
+        if not element.readable:
+            return True
+        return mode == 'all' and (element.series is not None or element.kind in ('chart', 'image'))
+
+    def _mark_lookable(self, page: PageContext) -> None:
+        for element in page.elements:
+            element.can_look = page.screenshot is not None and not element.hidden_reason and self._lookable(element)
+
+    def _accepts_images(self) -> bool:
+        if self.config.vision is not None:
+            return self.config.vision
+        return bool(getattr(self.engine, 'accepts_images', False))
+
+    def _offer_screenshots(self, turn: Turn, page: PageContext) -> None:
+        if not self._screenshots_wanted(page):
+            return
+        page.screenshot = functools.partial(self._capture_image, turn, page)
+        self._mark_lookable(page)
+        if self._accepts_images() and any(element.can_look for element in page.elements):
+            page.read_tools = [look_at_tool(page)]
+
+    async def _capture_image(self, turn: Turn, page: PageContext, element_id: str) -> Image:
+        element = page.element(element_id)
+        if element is None:
+            raise ImageError(f'{element_id} is not on this page.')
+        if not self._lookable(element):
+            raise ImageError(f'{element.id} cannot be shown as an image. The developer has not allowed images of it.')
+        if element.hidden_reason:
+            hint = (' Open it first with the open_section action, then look again.'
+                    if any(tool.name == 'open_section' for tool in page.actions) else
+                    ' Tell the user where it is, so they can open it.')
+            raise ImageError(f'{element.id} is not on screen ({element.hidden_reason}), so it cannot be captured.{hint}')
+        if len(turn.images) >= self.config.max_screenshots:
+            raise ImageError(f'This answer has already looked at {self.config.max_screenshots} image(s), the most '
+                             'allowed. Answer from what you have.')
+        try:
+            image = await self.screenshot(element, self.config.screenshot_size)
+        except ImageError:
+            raise
+        except Exception:
+            log.exception('Glimpse could not capture an image of %s', element.id)
+            raise ImageError(f'An image of {element.id} could not be captured.') from None
+        if self.config.redact_image is not None:
+            image = await self._redact_image(image, element)
+        turn.images.append({'element_id': element.id, 'label': _source_label(element), 'data_url': image.data_url,
+                            'width': image.width, 'height': image.height, 'mime': image.mime,
+                            'bytes': len(image.data)})
+        self._render(turn, force=True)
+        return image
+
+    async def _redact_image(self, image: Image, element: ElementSnapshot) -> Image:
+        hook = self.config.redact_image
+        try:
+            result = await asyncio.to_thread(hook, image.data, element)
+            if inspect.isawaitable(result):
+                result = await result
+        except Exception:
+            log.exception('Glimpse redact_image hook failed, so the image is withheld')
+            raise ImageError('The image is withheld by the app.') from None
+        if result is None:
+            raise ImageError('The image is withheld by the app.')
+        try:
+            return replace(Image.from_bytes(result), note=image.note)
+        except ImageError:
+            log.exception('Glimpse redact_image returned something that is not a PNG, JPEG or WebP image')
+            raise ImageError('The image is withheld by the app.') from None
 
     # Actions (ACT-2 to ACT-6). The approval step lives here, inside the tool each engine receives,
     # so no engine can call an action without it.
@@ -558,6 +659,7 @@ class ChatSession:
         if trace is not None:
             trace.capture_done(span, fresh)
         page.elements, page.notes, page.captured_at = fresh.elements, fresh.notes, fresh.captured_at
+        self._mark_lookable(page)
         return ('The page was read again after this action. The page state in the question is from before it, '
                 'and the read tools now return the page as it is.')
 

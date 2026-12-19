@@ -61,6 +61,11 @@ def attach(
     max_actions_per_answer: int = 5,
     approval_timeout: float = 300.0,
     on_action: Callable[[ActionRecord], Any] | None = None,
+    screenshots: bool | str = False,
+    max_screenshots: int = 2,
+    screenshot_size: int = 1024,
+    redact_image: Callable[..., Any] | None = None,
+    vision: bool | None = None,
 ) -> GlimpsePanel | None:
     """Add the assistant panel to this page, or to every page.
 
@@ -113,6 +118,16 @@ def attach(
     :param max_actions_per_answer: the most actions one answer may call
     :param approval_timeout: seconds an approval card waits for the user. No answer counts as no
     :param on_action: called with an ActionRecord after each action the assistant calls, for an audit log
+    :param screenshots: let the assistant look at an image of an element when its data cannot be read as text.
+        Off by default. "unreadable" (or True) covers maps, 3D scenes, pictures and other widgets with no readable
+        data. "all" also covers charts it can read. Images go to the same provider as the text. See
+        docs/screenshots.md
+    :param max_screenshots: the most images one answer may look at
+    :param screenshot_size: the longest edge of an image in pixels, from 256 to 2048
+    :param redact_image: runs on each image before it is sent, (bytes, ElementSnapshot) -> bytes, or None to withhold
+        it. Use it to blur faces, for example
+    :param vision: whether the model takes images. Default: known for Claude, Gemini and OpenAI's GPT-4o and later.
+        Set True for a local vision model, or False to never offer images
     :return: the panel, or None when attached at module level
     """
     if isinstance(pricing, dict):
@@ -127,6 +142,8 @@ def attach(
         view_actions=view_actions if isinstance(view_actions, bool) else tuple(view_actions),
         max_actions_per_answer=max_actions_per_answer,
         approval_timeout=approval_timeout, on_action=on_action,
+        screenshots='unreadable' if screenshots is True else (screenshots or None),
+        max_screenshots=max_screenshots, screenshot_size=screenshot_size, redact_image=redact_image, vision=vision,
     )
     resolved = resolve_engine(engine, model=model, system_prompt=system_prompt, project=project, location=location)
     if (actions or view_actions) and type(resolved).__name__ == 'CouncilEngine':

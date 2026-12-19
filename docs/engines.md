@@ -14,7 +14,7 @@ Every engine works with every model string in [models.md](models.md). The ADK en
 
 ## Direct
 
-One model answers, reading more of the page through four read-only tools when it needs to. This is the default and the only engine measured on a real model so far.
+One model answers, reading more of the page through four read-only tools when it needs to, and looking at images of widgets it cannot read when [screenshots](screenshots.md) are on. This is the default and the only engine measured on a real model so far.
 
 ```python
 glimpse.attach(model='vertex:claude-opus-5-5', project='my-project', location='global')

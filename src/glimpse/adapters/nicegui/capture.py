@@ -192,6 +192,8 @@ class Walker:
             snapshot.description = str(_call_if_callable(meta['description']))
         if meta.get('value') is not None:
             snapshot.extra = _call_if_callable(meta['value'])
+        if meta.get('screenshot') is not None:
+            snapshot.screenshot = bool(meta['screenshot'])
 
 
 def _join(section: str, title: str) -> str:

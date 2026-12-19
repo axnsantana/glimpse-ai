@@ -25,6 +25,7 @@ For each question, the engine receives a snapshot of this user's page, taken whe
 - **The content of inactive tabs, carousel slides and collapsed expansions**, each marked as not visible. A grid the user filtered keeps its filter after they leave its tab. A tab never opened is read from the server, as it would show when opened. This means Glimpse sends more than what the user is looking at right now: it sees what is on the screen, including the parts folded away.
 - **A stub for each inactive step** of a `ui.stepper`, naming it and what it contains.
 - **Your developer context** from `context=` and `glimpse.describe()`, the question, and earlier questions and answers as text.
+- **Images of single elements, only if you turn on `screenshots=`,** when the model asks for one with the `look_at` tool. Text controls such as `redact=` do not apply to pixels, so [screenshots.md](screenshots.md#privacy) lists the controls that do.
 
 Large tables and series are reduced to statistics and a sample, such as "Showing 50 of 12,000 rows". The model can fetch more rows through read-only tools, which read the same snapshot and nothing else.
 
@@ -39,6 +40,7 @@ Large tables and series are reduced to statistics and a sample, such as "Showing
 | `exclude_fields=[...]` | Columns and inputs whose names match a string or a compiled regular expression are withheld. Names like `password`, `api_key` or `credit_card` are withheld by default |
 | `redact=` | Runs on every string in the snapshot and on the question, before any engine sees them |
 | `visibility="reachable"` | Sends more, not less: closed dialogs, menus, drawers and inactive steps too |
+| `screenshots=` (off by default), `glimpse.describe(element, screenshot=False)`, `redact_image=` | Whether the model may see images of elements, which elements, and a hook to change or withhold each image before it is sent. Withheld elements and sensitive inputs are painted over inside an image |
 | `engine="offline"`, or a local model | Nothing leaves your infrastructure |
 
 Withheld elements are dropped while the page is read, so the tools, the inspector and the conversation history never see them. Use these controls for anything a model provider should not receive, even when the user is allowed to see it.

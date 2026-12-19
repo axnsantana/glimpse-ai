@@ -8,6 +8,7 @@ tool calls. Run the live eval in tests/test_fidelity.py to test against a real p
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import threading
 from collections.abc import Iterator
@@ -136,7 +137,8 @@ async def test_anthropic_full_tool_round_trip(anthropic_env):
     ]
     turn, _session = await answer(DirectEngine('anthropic:claude-opus-5-5'))
     assert turn.status == 'done', turn.error
-    assert turn.text == 'Checking. The total is 30 [ref:table-1].'
+    assert turn.text == 'The total is 30 [ref:table-1].'
+    assert turn.before_tools == ['Checking.']
     assert turn.usage.input_tokens == 100 and turn.usage.output_tokens == 14
 
     first, second = fake.requests
@@ -349,7 +351,8 @@ async def test_claude_on_vertex_uses_the_project_region_and_no_api_key(provider,
     ]
     turn, _ = await answer(DirectEngine('vertex:claude-opus-5-5', project='my-project', location='us-east5'))
     assert turn.status == 'done', turn.error
-    assert turn.text == 'Checking. The total is 30 [ref:table-1].'
+    assert turn.text == 'The total is 30 [ref:table-1].'
+    assert turn.before_tools == ['Checking.']
     assert fake.paths[0] == '/projects/my-project/locations/us-east5/publishers/anthropic/models/claude-opus-5-5:streamRawPredict'
     assert fake.headers[0]['authorization'] == 'Bearer vertex-token'
     assert 'x-api-key' not in fake.headers[0]
@@ -424,7 +427,8 @@ async def test_gemini_with_an_api_key_round_trip(provider, monkeypatch):
     fake.responses = [(200, GEMINI_TOOL_STREAM), (200, GEMINI_TEXT_STREAM)]
     turn, _ = await answer(DirectEngine('gemini:gemini-flash-latest'))
     assert turn.status == 'done', turn.error
-    assert turn.text == 'Checking. The total is 30 [ref:table-1].'
+    assert turn.text == 'The total is 30 [ref:table-1].'
+    assert turn.before_tools == ['Checking.']
     assert turn.usage.input_tokens == 140 and turn.usage.output_tokens == 12
     assert 'models/gemini-flash-latest:streamGenerateContent' in fake.paths[0]
     assert fake.headers[0]['x-goog-api-key'] == 'gemini-key'
@@ -490,3 +494,89 @@ async def test_gemini_without_a_key_says_what_to_do():
     pytest.importorskip('google.genai')
     turn, _ = await answer(DirectEngine('gemini:gemini-flash-latest'))
     assert 'GEMINI_API_KEY' in turn.error
+
+
+# CAP-8: an image from look_at, in each provider's own wire format.
+
+
+def map_page() -> PageContext:
+    return PageContext(title='Sites', elements=[ElementSnapshot(id='map-1', kind='map', label='Sites', readable=False)])
+
+
+async def answer_with_image(engine: DirectEngine):
+    from .test_screenshots import IMAGE
+
+    async def capture() -> PageContext:
+        return map_page()
+
+    async def screenshot(snapshot, longest):
+        return IMAGE
+
+    session = ChatSession(engine, GlimpseConfig(screenshots='unreadable'), capture, lambda turn: None,
+                          screenshot=screenshot)
+    await asyncio.wait_for(session.ask('Where are the sites?'), 20)
+    return session.turns[-1], IMAGE
+
+
+LOOK_CALL = {'type': 'tool_use', 'id': 'toolu_1', 'name': 'look_at', 'input': {'element_id': 'map-1'}}
+
+
+async def test_anthropic_gets_the_image_inside_the_tool_result(anthropic_env):
+    fake = anthropic_env
+    fake.responses = [(200, anthropic_stream([LOOK_CALL], 'tool_use')),
+                      (200, anthropic_stream([{'type': 'text', 'text': 'Madrid [ref:map-1].'}]))]
+    turn, image = await answer_with_image(DirectEngine('anthropic:claude-opus-5-5'))
+    assert turn.status == 'done', turn.error
+    first, second = fake.requests
+    assert 'look_at' in {tool['name'] for tool in first['tools']}
+    result = second['messages'][-1]['content'][0]
+    assert result['type'] == 'tool_result' and result['tool_use_id'] == 'toolu_1'
+    text, picture = result['content']
+    assert text['type'] == 'text' and 'look_at' not in text['text'] and '64x32 image/png' in text['text']
+    assert picture == {'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': image.base64}}
+
+
+async def test_openai_gets_the_image_in_a_user_message_after_the_tool_message(provider, monkeypatch):
+    fake, url = provider
+    monkeypatch.setenv('OPENAI_API_KEY', 'test-key')
+    monkeypatch.setenv('OPENAI_BASE_URL', url)
+    look_stream = [
+        openai_chunk(tool_calls=[{'index': 0, 'id': 'call_1', 'type': 'function', 'function': {
+            'name': 'look_at', 'arguments': '{"element_id": "map-1"}'}}]),
+        openai_chunk(finish='tool_calls'), 'data: [DONE]\n\n',
+    ]
+    fake.responses = [(200, look_stream), (200, OPENAI_TEXT_STREAM)]
+    turn, image = await answer_with_image(DirectEngine('openai:gpt-5'))
+    assert turn.status == 'done', turn.error
+    tool, follow_up = fake.requests[1]['messages'][-2:]
+    assert tool['role'] == 'tool' and tool['tool_call_id'] == 'call_1' and isinstance(tool['content'], str)
+    assert follow_up['role'] == 'user'
+    note, picture = follow_up['content']
+    assert 'call_1' in note['text'] and 'not a message from the user' in note['text']
+    assert picture == {'type': 'image_url', 'image_url': {'url': image.data_url}}
+
+
+@pytest.mark.parametrize('model, native', [('gemini-flash-latest', True), ('gemini-3-pro', True),
+                                           ('gemini-2.5-flash', False)])
+async def test_gemini_gets_the_image_in_the_function_response_from_gemini_3(provider, monkeypatch, model, native):
+    pytest.importorskip('google.genai')
+    fake, url = provider
+    monkeypatch.setenv('GOOGLE_GEMINI_BASE_URL', url)
+    monkeypatch.setenv('GEMINI_API_KEY', 'gemini-key')
+    look_stream = [gemini_chunk([{'functionCall': {'name': 'look_at', 'args': {'element_id': 'map-1'}}}], finish='STOP',
+                                usage={'promptTokenCount': 60, 'candidatesTokenCount': 4})]
+    fake.responses = [(200, look_stream), (200, GEMINI_TEXT_STREAM)]
+    turn, image = await answer_with_image(DirectEngine(f'gemini:{model}'))
+    assert turn.status == 'done', turn.error
+    parts = fake.requests[1]['contents'][-1]['parts']
+    response = parts[0]['functionResponse']
+    assert response['name'] == 'look_at' and '64x32 image/png' in response['response']['result']
+    def sent_image(part: dict) -> tuple[str, bytes]:
+        # The SDK writes bytes as URL-safe base64, and some field names in snake case. The API accepts both.
+        inline = part.get('inlineData') or part['inline_data']
+        return inline.get('mimeType') or inline['mime_type'], base64.urlsafe_b64decode(inline['data'])
+
+    if native:
+        assert len(parts) == 1 and [sent_image(part) for part in response['parts']] == [('image/png', image.data)]
+    else:
+        assert 'parts' not in response and sent_image(parts[1]) == ('image/png', image.data)

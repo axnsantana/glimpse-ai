@@ -73,6 +73,7 @@ Passing data to a chat function by hand works until users start filtering. Then 
 | **Safe by default** | Passwords withheld, hidden text ignored, images and external links in answers disabled, sessions isolated. See [what is sent to the model](https://github.com/axnsantana/glimpse-ai/blob/main/docs/security.md#what-is-sent-to-the-model-provider) and how to withhold more |
 | **Your model** | Claude and Gemini, on their APIs or on Vertex AI, OpenAI, local models, a council of models that checks its answers, a Google ADK agent, or your own. No cloud service of ours, and no agent framework required |
 | **Acts when you allow it** | Optional: `view_actions=True` lets it filter, sort, zoom and open tabs, with Undo. Mark your own functions with `@glimpse.action`, and anything beyond a change to the view waits for the user to approve it. See [page actions](https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md) |
+| **Looks when you allow it** | Optional: `screenshots="unreadable"` lets it look at an image of a map, a 3D scene or another widget it cannot read as data, when a question needs it. See [screenshots](https://github.com/axnsantana/glimpse-ai/blob/main/docs/screenshots.md) |
 | **Small** | NiceGUI is the only required dependency |
 
 ![The panel beside a host app with its own drawers and hostile CSS](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/existing-layout.png)
@@ -91,6 +92,7 @@ Everything runs in your NiceGUI process. Read [Data flow](https://github.com/axn
 - [Choosing a model](https://github.com/axnsantana/glimpse-ai/blob/main/docs/models.md)
 - [Engines: direct, council, ADK and your own](https://github.com/axnsantana/glimpse-ai/blob/main/docs/engines.md)
 - [Page actions](https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md)
+- [Screenshots](https://github.com/axnsantana/glimpse-ai/blob/main/docs/screenshots.md): images of widgets with no readable data
 - [Data flow](https://github.com/axnsantana/glimpse-ai/blob/main/docs/data-flow.md)
 - [Observability](https://github.com/axnsantana/glimpse-ai/blob/main/docs/observability.md): OpenTelemetry traces and metrics
 - [Visibility policy](https://github.com/axnsantana/glimpse-ai/blob/main/docs/visibility-policy.md): what counts as "seen"

@@ -106,6 +106,10 @@ summary { cursor: pointer; }
 .meter { display: flex; height: 6px; border-radius: 3px; background: var(--bg-hover); overflow: hidden; }
 .meter span { background: var(--accent); }
 .parts { display: grid; grid-template-columns: 1fr auto; gap: 1px 12px; }
+.images { display: flex; flex-wrap: wrap; gap: 8px; }
+.images figure { margin: 0; max-width: 100%; }
+.images canvas { display: block; max-width: 100%; max-height: 200px; border: 1px solid var(--line); border-radius: 4px; }
+.images figcaption { font-size: 12px; color: var(--fg-soft); }
 
 form { border-top: 1px solid var(--line); padding: 10px 12px; display: flex; gap: 8px; align-items: flex-end; }
 textarea { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); min-height: 38px; max-height: 140px; }
@@ -122,6 +126,8 @@ body.glimpse-open .q-header, body.glimpse-open .q-footer { right: var(--glimpse-
 body.glimpse-open .q-drawer--right { right: var(--glimpse-width) !important; }
 @media (max-width: 640px) { body.glimpse-open { padding-right: 0 !important; } }
 `;
+
+const SAFE_IMAGE = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
 
 function make(tag, className, text) {
   const node = document.createElement(tag);
@@ -431,6 +437,31 @@ export default {
         box.appendChild(make("div", "", "Actions:"));
         box.appendChild(make("pre", "", data.actions.map((action) =>
           `${action.name} ${action.arguments} -> ${action.status}${action.confirmed ? " (approved by the user)" : ""}${action.result ? `\n  ${action.result}` : ""}`).join("\n")));
+      }
+      if (data.images && data.images.length) {
+        // Images the server captured and checked. They are decoded here and drawn on a canvas, so the panel
+        // never has an <img> element, and nothing in it can make the browser load anything from the network.
+        box.appendChild(make("div", "", "Images sent:"));
+        const row = make("div", "images");
+        for (const image of data.images) {
+          const match = typeof image.data_url === "string" ? SAFE_IMAGE.exec(image.data_url) : null;
+          if (!match) continue;
+          const figure = make("figure");
+          const canvas = make("canvas");
+          canvas.setAttribute("role", "img");
+          canvas.setAttribute("aria-label", `Image of ${image.label}`);
+          const bytes = Uint8Array.from(atob(match[2]), (character) => character.charCodeAt(0));
+          createImageBitmap(new Blob([bytes], { type: `image/${match[1]}` })).then((bitmap) => {
+            canvas.width = bitmap.width;
+            canvas.height = bitmap.height;
+            canvas.getContext("2d").drawImage(bitmap, 0, 0);
+            canvas.dataset.drawn = "true";
+          }).catch(() => figure.remove());
+          figure.appendChild(canvas);
+          figure.appendChild(make("figcaption", "", `${image.label} [${image.element_id}], ${image.width}×${image.height}, ${Math.max(1, Math.round(image.bytes / 1024))} KB`));
+          row.appendChild(figure);
+        }
+        box.appendChild(row);
       }
       if (data.system_prompt) {
         box.appendChild(make("div", "", "System prompt:"));
