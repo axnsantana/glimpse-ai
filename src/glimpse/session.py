@@ -266,16 +266,17 @@ class ChatSession:
         pending: asyncio.Task | None = None
         try:
             while True:
+                waiting_since = time.monotonic()
                 pending = asyncio.ensure_future(read_next())
                 while True:
                     done, _ = await asyncio.wait({pending}, timeout=self.config.heartbeat)
                     if done:
                         break
-                    elapsed = time.monotonic() - started
-                    if elapsed > self.config.request_timeout:
+                    now = time.monotonic()
+                    if now - waiting_since > self.config.request_timeout:
                         raise TimeoutError
                     if not turn.text:
-                        turn.progress = f'Still working, {int(elapsed)}s so far'
+                        turn.progress = f'Still working, {int(now - started)}s so far'
                         self._render(turn, force=True)
                 item = pending.result()
                 pending = None
