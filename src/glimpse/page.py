@@ -14,6 +14,8 @@ if TYPE_CHECKING:
 
 WITHHELD_VALUE = '[withheld]'
 """Stands in for the value of a password or other sensitive input."""
+UNLIMITED_TOKENS = 1_000_000_000
+"""What a request with no budget has left for tool results. The model's own limit applies."""
 
 
 @dataclass
@@ -134,7 +136,8 @@ class ElementSnapshot:
 class ContextReport:
     """What went into a request. The panel's inspector shows it."""
 
-    budget: int = 0
+    budget: int | None = 0
+    """None when the request had no budget (budget=None)."""
     usable: int = 0
     """The budget, less the safety margin kept when tokens are only estimated."""
     system_tokens: int = 0
@@ -155,6 +158,8 @@ class ContextReport:
 
     @property
     def remaining(self) -> int:
+        if self.budget is None:
+            return UNLIMITED_TOKENS
         return max((self.usable or self.budget) - self.used, 0)
 
 

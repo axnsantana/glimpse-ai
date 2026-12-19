@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from .config import GlimpseConfig
+from .config import MIN_BUDGET, MODEL_BUDGET, GlimpseConfig
 from .engine import EngineError, Message
 from .page import ContextReport, PageContext, TableData
 from .prompt import FENCE_OVERHEAD_TOKENS
@@ -33,8 +33,22 @@ OFF_SCREEN_FLOOR = 3
 """The LADDER level, statistics with no rows, that entries off screen fall to before the screen loses any detail."""
 
 
-def check_budget(budget: int, overhead_text: str, count: Callable[[str], int], reserved_tokens: int = 0) -> None:
+def resolve_budget(config: GlimpseConfig, engine: Any) -> GlimpseConfig:
+    """Turn budget="model" into a number: the engine's context window, less the room kept for its answer."""
+    if config.budget != MODEL_BUDGET:
+        return config
+    window = getattr(engine, 'context_window', None)
+    if not isinstance(window, int):
+        raise ValueError('budget="model" needs a model whose context window Glimpse knows. Pass a number of '
+                         'tokens instead, or DirectEngine(context_window=...) for this model.')
+    output = getattr(engine, 'max_output_tokens', 0)
+    return replace(config, budget=max(window - (output if isinstance(output, int) else 0), MIN_BUDGET))
+
+
+def check_budget(budget: int | None, overhead_text: str, count: Callable[[str], int], reserved_tokens: int = 0) -> None:
     """Fail at setup, not on a user's first question, if an engine's fixed text leaves no room for the page."""
+    if budget is None:
+        return
     overhead = count(overhead_text) + FENCE_OVERHEAD_TOKENS + reserved_tokens
     margin = ESTIMATE_MARGIN if count is estimate_tokens else 1.0
     if overhead > budget * margin * MAX_OVERHEAD_SHARE:
@@ -61,6 +75,10 @@ def prepare_request(
         _redact_page(page, config.redact)
         question = config.redact(question)
 
+    if config.budget is None:
+        return _unlimited_request(page, history, question, config, overhead_text, reserved_tokens)
+    if not isinstance(config.budget, int):
+        raise ValueError('budget="model" must be resolved with resolve_budget() before a request is built.')
     total = int(config.budget * ESTIMATE_MARGIN) if count is estimate_tokens else config.budget
     # reserved_tokens is room an engine adds to each request itself, such as the council's drafts.
     overhead = count(overhead_text) + FENCE_OVERHEAD_TOKENS + reserved_tokens
@@ -96,6 +114,23 @@ def prepare_request(
         truncated_page=truncated,
     )
     return [*kept, Message('user', question)], page
+
+
+def _unlimited_request(page: PageContext, history: list[Message], question: str, config: GlimpseConfig,
+                       overhead_text: str, reserved_tokens: int) -> tuple[list[Message], PageContext]:
+    """budget=None: the whole page at full detail and the whole conversation. Only the model's own limit applies."""
+    count = config.count_tokens
+    page.rendered = config.serializer(page, LADDER[0])
+    page.report = ContextReport(
+        budget=None,
+        usable=0,
+        system_tokens=count(overhead_text) + FENCE_OVERHEAD_TOKENS + reserved_tokens,
+        page_tokens=count(page.rendered),
+        history_tokens=sum(count(message.content) for message in history),
+        question_tokens=count(question),
+        context_tokens=count(page.developer_context),
+    )
+    return [*history, Message('user', question)], page
 
 
 def detail_steps(page: PageContext) -> list[tuple[int, int, Detail]]:

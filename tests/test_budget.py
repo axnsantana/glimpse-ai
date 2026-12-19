@@ -267,3 +267,51 @@ def test_bad_filters_go_back_to_the_model(filters, message):
     get_rows = next(tool for tool in page.tools if tool.name == 'get_rows')
     with pytest.raises(ToolInputError, match=message):
         get_rows({'element_id': 't', 'filters': filters})
+
+
+def test_no_budget_sends_the_whole_page_and_conversation():
+    page = PageContext(elements=[big_table(200)], developer_context='context ' * 3000)
+    history = [Message('user' if i % 2 == 0 else 'assistant', f'message {i} ' * 500) for i in range(40)]
+    messages, page = prepare_request(page, history, 'question ' * 5000, GlimpseConfig(budget=None))
+    assert messages == [*history, Message('user', 'question ' * 5000)]
+    assert page.rendered == text_serializer(page, LADDER[0])
+    assert 'City 6' in page.rendered and 'truncated' not in page.rendered
+    assert page.report.budget is None and page.report.dropped_messages == 0 and page.report.detail_level == 0
+    assert page.report.remaining > 1_000_000
+
+
+@pytest.mark.parametrize('budget', ['models', 500, True])
+def test_bad_budgets_are_refused(budget):
+    with pytest.raises(ValueError, match='budget'):
+        GlimpseConfig(budget=budget)
+
+
+def test_model_budget_is_the_context_window_less_the_output():
+    from glimpse import DirectEngine
+    from glimpse.builder import resolve_budget
+
+    config = resolve_budget(GlimpseConfig(budget='model'), DirectEngine('anthropic:claude-opus-5-5'))
+    assert config.budget == 1_000_000 - 16_000
+    gemini = DirectEngine('gemini:gemini-flash-latest', max_output_tokens=8000)
+    assert resolve_budget(GlimpseConfig(budget='model'), gemini).budget == 1_048_576 - 8000
+    assert resolve_budget(GlimpseConfig(budget=4000), gemini).budget == 4000
+    local = DirectEngine('ollama:llama3.2')
+    with pytest.raises(ValueError, match='context_window'):
+        resolve_budget(GlimpseConfig(budget='model'), local)
+    sized = DirectEngine('ollama:llama3.2', context_window=128_000, max_output_tokens=4000)
+    assert resolve_budget(GlimpseConfig(budget='model'), sized).budget == 124_000
+    with pytest.raises(ValueError, match='resolve_budget'):
+        prepare_request(PageContext(), [], 'q', GlimpseConfig(budget='model'))
+
+
+@pytest.mark.parametrize(('model', 'window'), [
+    ('anthropic:claude-opus-5-5', 1_000_000), ('claude-sonnet-4-6', 1_000_000), ('vertex:claude-opus-4-8', 1_000_000),
+    ('claude-opus-4-5', 200_000), ('claude-sonnet-4-5-20250929', 200_000), ('claude-sonnet-4', 200_000),
+    ('claude-haiku-4-5', 200_000), ('claude-haiku-5-5', 1_000_000), ('gemini:gemini-3-flash-preview', 1_048_576),
+    ('vertex:gemini-flash-latest', 1_048_576), ('openai:gpt-5', 400_000), ('gpt-4o', 128_000),
+    ('openai:gpt-6-luna', 1_000_000), ('ollama:llama3.2', None),
+])
+def test_known_context_windows(model, window):
+    from glimpse.engines.direct import context_window
+
+    assert context_window(model) == window

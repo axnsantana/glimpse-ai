@@ -116,6 +116,16 @@ class CouncilEngine:
         self.mediator = DirectEngine(mediator_model or model, system_prompt=system_prompt, effort=effort, **common)
 
     @property
+    def context_window(self) -> int | None:
+        """The smallest context window of the three roles, for budget="model", or None if any is unknown."""
+        windows = [role.context_window for role in (self.actor, self.critic, self.mediator)]
+        return None if None in windows else min(windows)
+
+    @property
+    def max_output_tokens(self) -> int:
+        return self.actor.max_output_tokens
+
+    @property
     def system_prompt(self) -> str | Callable[[PageContext], str] | None:
         return self.actor.system_prompt
 

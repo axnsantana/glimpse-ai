@@ -538,6 +538,24 @@ async def test_a_model_that_ignores_tool_choice_cannot_keep_the_loop_going():
     assert len(provider.record['results']) == 1
 
 
+async def test_attach_takes_no_budget_or_the_model_window(user: User):
+    @ui.page('/')
+    def page():
+        with pytest.raises(ValueError, match='context window'):
+            glimpse.attach(engine=RecordingEngine(), budget='model')
+        glimpse.attach(model='anthropic:claude-sonnet-4-5', budget='model')
+
+    await user.open('/')
+    assert panel_of(user).session.config.budget == 200_000 - 16_000
+
+
+async def test_an_answer_with_no_budget_shows_its_tokens_without_a_limit():
+    turn = await run(session_with(RecordingEngine(), table_page(), budget=None))
+    assert turn.status == 'done'
+    data = turn.inspection()
+    assert data['budget'] is None and data['tokens'] > 0
+
+
 async def test_a_budget_too_small_for_the_direct_engine_fails_at_attach(user: User):
     @ui.page('/')
     def page():

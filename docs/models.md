@@ -94,6 +94,13 @@ glimpse.attach(
 
 `budget=` limits **input** per request. Glimpse has no tokenizer dependency, so it estimates tokens from words, digits and symbols, and plans to use 75% of the budget to allow for error. On the real requests we measured, the estimate was 0.97 to 1.12 times Claude's count, and on deliberately awkward text it ranged from about 0.75 to 1.4. Pass `count_tokens=` for your own counts, which also turns off the margin.
 
+Two values lift the limit:
+
+- `budget="model"` uses the model's whole context window, less the room kept for its answer (`max_output_tokens`, 16,000 by default). Glimpse knows the windows of Claude, Gemini and OpenAI's GPT-4o and later (checked 2026-12-19). For any other model, pass `DirectEngine(context_window=...)`, or `attach()` refuses it.
+- `budget=None` sends the whole page at full detail and the whole conversation, with no trimming. Only the model's own limit applies, so a page or conversation larger than the window fails with a provider error, and every question pays for everything on the page. Pair it with `max_session_tokens=` or `max_session_cost=`.
+
+The inspector shows the tokens used, and with `budget=None` it says there was no limit.
+
 The default prompt and tools take about 2,100 estimated tokens, so the direct engine needs a budget of at least about 5,600. `attach()` tells you if yours is too small. Each tool round is a separate request and is billed separately, so a two-round answer costs more than the budget of one request suggests.
 
 ## Using your own agent
