@@ -22,6 +22,7 @@ from .page import ElementSnapshot, PageContext, Series, TableData
 from .prompt import DEFAULT_SYSTEM_PROMPT
 from .serialize import Detail, json_serializer, text_serializer
 from .session import ChatSession, Turn
+from .telemetry import Telemetry
 from .tools import Tool
 
 __version__ = '0.3.0'
@@ -46,6 +47,7 @@ __all__ = [
     'Pricing',
     'Series',
     'TableData',
+    'Telemetry',
     'Tool',
     'Turn',
     'Undoable',

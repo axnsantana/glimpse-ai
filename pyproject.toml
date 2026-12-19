@@ -31,6 +31,7 @@ openai = ["openai>=3,<4"]
 # Vertex AI: Claude through the Anthropic SDK with Google auth, and Gemini through google-genai.
 vertex = ["anthropic[vertex]>=2.3,<3", "google-genai>=2.34,<3"]
 gemini = ["google-genai>=2.34,<3"]
+otel = ["opentelemetry-api>=1.30"]
 adk = ["google-adk>=2.14,<3"]
 dev = [
     "ag-ui-protocol>=1.0",

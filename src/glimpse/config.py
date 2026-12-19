@@ -52,6 +52,8 @@ class GlimpseConfig:
     approval_timeout: float = 300.0
     """Seconds an approval card waits for the user. No answer counts as no."""
     on_action: Callable[[ActionRecord], Any] | None = None
+    telemetry: Any = None
+    """A resolved glimpse.Telemetry, or None when telemetry is off."""
 
     def __post_init__(self) -> None:
         if self.budget < MIN_BUDGET:

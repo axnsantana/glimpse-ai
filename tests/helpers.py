@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+import pytest
 from nicegui import ElementFilter
 from nicegui.testing import User
 
@@ -65,3 +66,27 @@ def element_by_label(page: PageContext, label: str):
         if element.label == label:
             return element
     raise AssertionError(f'no element labelled {label!r} in {[e.label for e in page.elements]}')
+
+
+_EXPORTER = None
+
+
+def global_span_exporter():
+    """An in-memory exporter on the global tracer provider, which libraries such as ADK use.
+
+    OpenTelemetry's global provider can be set only once per process, so every test shares one exporter.
+    It is cleared on each call.
+    """
+    sdk = pytest.importorskip('opentelemetry.sdk.trace')
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    global _EXPORTER
+    if _EXPORTER is None:
+        _EXPORTER = InMemorySpanExporter()
+        provider = sdk.TracerProvider()
+        provider.add_span_processor(SimpleSpanProcessor(_EXPORTER))
+        trace.set_tracer_provider(provider)
+    _EXPORTER.clear()
+    return _EXPORTER

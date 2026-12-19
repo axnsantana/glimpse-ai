@@ -81,6 +81,10 @@ The same applies to `system_prompt=`.
 
 "What the assistant saw" shows end users the page state sent for an answer. That is data from their own page: what is on their screen and, by default, the content of its other tabs, slides and collapsed sections, as described [above](#what-is-sent-to-the-model-provider). The system prompt and developer context stay out of it unless you pass `inspector="full"`, which is meant for development. It is still not a security boundary, for the reason above. Pass `inspector=False` to turn it off.
 
+## Telemetry
+
+`telemetry=` is off by default. When on, Glimpse's spans hold counts, sizes, names, ids, statuses and timings, and no text from the page, the user or the model. `content="redacted"` adds the page state, the question, tool calls and the answer, taken after `redact=` and `exclude_fields=`, so telemetry never holds more than the model received. `content="full"` also adds the system prompt and the developer context. Choose either only for traces stored where the data your pages show may go. See [observability.md](observability.md).
+
 ## What stays your job
 
 - Authorization. Glimpse shows the assistant what your page shows the user, so a page that shows too much will leak too much.

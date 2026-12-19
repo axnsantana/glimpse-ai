@@ -7,6 +7,8 @@ connection and nothing is module-level, so sessions cannot see each other (SEC-1
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import copy
 import functools
 import inspect
@@ -35,6 +37,7 @@ from .events import (
 )
 from .page import ElementSnapshot, PageContext
 from .sanitize import render_safe
+from .telemetry import SessionTelemetry, TurnTrace
 from .tools import Tool, ToolInputError
 
 log = logging.getLogger('glimpse')
@@ -66,6 +69,8 @@ class Turn:
     usage: Usage | None = None
     question_sent: str = ''
     """The question after redaction and budgeting, which is what the engine and history get."""
+    removed_images: int = 0
+    blocked_links: int = 0
     actions: list[ActionRecord] = field(default_factory=list)
     """Actions the assistant called in this answer, in order (ACT-5)."""
     approval: dict[str, Any] | None = None
@@ -195,6 +200,12 @@ class ChatSession:
         self.total_cost = 0.0
         self._task: asyncio.Task | None = None
         self._last_render = 0.0
+        self._telemetry: SessionTelemetry | None = None
+        if config.telemetry is not None:
+            try:
+                self._telemetry = SessionTelemetry(config.telemetry, engine=engine)
+            except Exception:
+                log.exception('Glimpse telemetry could not start, so this session is not traced')
 
     @property
     def running(self) -> bool:
@@ -210,6 +221,8 @@ class ChatSession:
         limit = self._limit_reached()
         if limit:
             turn.status, turn.error, turn.progress = 'error', limit, ''
+            if self._telemetry is not None:
+                self._telemetry.limit_reached()
             self.on_turn(turn)
             return None
         self.on_turn(turn)
@@ -236,25 +249,46 @@ class ChatSession:
         return ''
 
     async def _run(self, turn: Turn) -> None:
-        try:
-            await self._answer(turn)
-            if turn.status != 'error':
-                turn.status = 'done'
-        except asyncio.CancelledError:
-            turn.status = 'stopped'
-        except EngineError as error:
-            turn.status, turn.error = 'error', error.user_message
-        except TimeoutError:
-            turn.status, turn.error = 'error', 'The assistant took too long to answer.'
-        except Exception:
-            log.exception('Glimpse engine failed')
-            turn.status, turn.error = 'error', 'The assistant could not answer. The details are in the server log.'
-        turn.progress = ''
-        self._render(turn, force=True)
-        self._remember(turn)
+        with self._telemetry.turn() if self._telemetry is not None else contextlib.nullcontext() as trace:
+            error_type = ''
+            try:
+                await self._answer(turn, trace)
+                if turn.status != 'error':
+                    turn.status = 'done'
+                else:
+                    error_type = 'run_error'
+            except asyncio.CancelledError:
+                turn.status = 'stopped'
+            except EngineError as error:
+                turn.status, turn.error = 'error', error.user_message
+                error_type = 'engine_error'
+            except TimeoutError:
+                turn.status, turn.error = 'error', 'The assistant took too long to answer.'
+                error_type = 'timeout'
+            except Exception as error:
+                log.exception('Glimpse engine failed')
+                turn.status, turn.error = 'error', 'The assistant could not answer. The details are in the server log.'
+                error_type = type(error).__qualname__
+            turn.progress = ''
+            self._render(turn, force=True)
+            self._remember(turn)
+            if trace is not None:
+                trace.error_type = error_type
+                trace.finish(turn)
 
-    async def _answer(self, turn: Turn) -> None:
-        page = await self.capture()
+    async def _capture(self, trace: TurnTrace | None) -> PageContext:
+        if trace is None:
+            return await self.capture()
+        span = trace.capture_span()
+        page: PageContext | None = None
+        try:
+            page = await self.capture()
+            return page
+        finally:
+            trace.capture_done(span, page, '' if page is not None else 'capture_failed')
+
+    async def _answer(self, turn: Turn, trace: TurnTrace | None = None) -> None:
+        page = await self._capture(trace)
         turn.page = page
         # Set before the request is shaped, so the system prompt and the budget know about them.
         page.actions = self._action_tools(turn, page)
@@ -265,6 +299,11 @@ class ChatSession:
             reserved_tokens=getattr(self.engine, 'reserved_tokens', 0),
         )
         turn.question_sent = messages[-1].content
+        if trace is not None:
+            system_for = getattr(self.engine, 'system_for', None) or getattr(getattr(self.engine, 'actor', None),
+                                                                              'system_for', None)
+            system = system_for(page) if trace.content == 'full' and callable(system_for) else ''
+            trace.request_built(messages, page, system if isinstance(system, str) else '')
         turn.status, turn.progress = 'thinking', 'Thinking'
         self._render(turn, force=True)
 
@@ -301,6 +340,10 @@ class ChatSession:
     async def _stream(self, turn: Turn, messages: list[Message], page: PageContext) -> AsyncIterator[Any]:
         """Iterate the engine, with heartbeats during silence, a timeout, and a clean close on cancel (NFR-2)."""
         stream = self.engine.respond(messages, page).__aiter__()
+        # Each event is read in its own task, so that a silence can time out. All of them share one
+        # context, so an engine can keep a context variable, or an OpenTelemetry span, across a yield.
+        context = contextvars.copy_context()
+        loop = asyncio.get_running_loop()
 
         async def read_next() -> Any:
             try:
@@ -313,7 +356,7 @@ class ChatSession:
         try:
             while True:
                 waiting_since = time.monotonic()
-                pending = asyncio.ensure_future(read_next())
+                pending = loop.create_task(read_next(), context=context)
                 while True:
                     done, _ = await asyncio.wait({pending}, timeout=self.config.heartbeat)
                     if done:
@@ -342,7 +385,7 @@ class ChatSession:
                     pass
             close = getattr(stream, 'aclose', None)
             if close is not None:
-                await close()
+                await loop.create_task(close(), context=context)
 
     def _render(self, turn: Turn, *, force: bool = False) -> None:
         """Sanitize on the server for every update the browser receives (SEC-3)."""
@@ -353,6 +396,7 @@ class ChatSession:
         known = {element.id for element in turn.page.elements} if turn.page else set()
         document = render_safe(turn.text, known_ids=known, allowed_link_hosts=self.config.allowed_link_hosts)
         turn.blocks = document.blocks
+        turn.removed_images, turn.blocked_links = document.removed_images, document.blocked_links
         turn.citations = document.citations
         notices = list(turn.engine_notices)
         if turn.status == 'stopped':

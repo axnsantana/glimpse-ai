@@ -22,7 +22,7 @@ from glimpse.engine import as_engine
 from glimpse.engines import resolve_engine
 from glimpse.prompt import DEFAULT_SYSTEM_PROMPT
 
-from .helpers import panel_of
+from .helpers import global_span_exporter, panel_of
 from .test_providers import GEMINI_TEXT_STREAM, GEMINI_TOOL_STREAM, provider  # noqa: F401
 
 pytest.importorskip('google.adk')
@@ -252,25 +252,6 @@ async def test_stop_cancels_the_adk_run():
     assert session.turns[-1].status == 'stopped' and session.turns[-1].text == 'Partial'
 
 
-_EXPORTER = None
-
-
-def _span_exporter():
-    """One in-memory exporter for the process, since OpenTelemetry's global provider can only be set once."""
-    sdk = pytest.importorskip('opentelemetry.sdk.trace')
-    from opentelemetry import trace
-    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-
-    global _EXPORTER
-    if _EXPORTER is None:
-        _EXPORTER = InMemorySpanExporter()
-        provider = sdk.TracerProvider()
-        provider.add_span_processor(SimpleSpanProcessor(_EXPORTER))
-        trace.set_tracer_provider(provider)
-    _EXPORTER.clear()
-    return _EXPORTER
-
 
 async def test_page_text_stays_out_of_adk_traces_by_default(monkeypatch):
     """ADK traces itself whenever the app sets up OpenTelemetry, for example Cloud Trace on Cloud Run.
@@ -280,7 +261,7 @@ async def test_page_text_stays_out_of_adk_traces_by_default(monkeypatch):
     for name in ('OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT', 'ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS',
                  'OTEL_SEMCONV_STABILITY_OPT_IN'):
         monkeypatch.delenv(name, raising=False)
-    exporter = _span_exporter()
+    exporter = global_span_exporter()
     page = PageContext(title='Sales', elements=[glimpse.ElementSnapshot(
         id='table-1', kind='table', label='Orders',
         table=glimpse.TableData(columns=['id', 'customer'], rows=[{'id': 1, 'customer': 'CANARY-CUSTOMER'}]),
