@@ -6,7 +6,7 @@ An engine turns the conversation and the page snapshot into an answer. Glimpse c
 |---|---|---|---|
 | Direct | `"direct"`, or `"auto"` when credentials are found | 1, plus one per tool round | The provider's SDK |
 | Council | `"council"` | 2 to 6, plus tool rounds | The provider's SDK |
-| ADK | your ADK agent, or `"adk"` | Whatever your agent does | `google-adk`, Python 3.11 or later |
+| ADK | your ADK agent, or `"adk"` | Whatever your agent does | `google-adk` |
 | Offline demo | `"offline"`, or `"auto"` with no credentials | None | Nothing |
 | Your own | a function or an object with `respond()` | Up to you | Up to you |
 

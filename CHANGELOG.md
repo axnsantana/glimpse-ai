@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Python 3.11 or later is required.** Python 3.10 is no longer supported. On 3.10, pip keeps installing Glimpse 0.3. With 3.11 as the floor, the `vertex`, `gemini` and `adk` extras install everything on every supported version, and NiceGUI 4 is always available.
+
 ## 0.3.0 (2026-11-22)
 
 - **Other tabs, slides and collapsed sections are read.** The assistant now reads the content of every `ui.tab_panels` panel, every `ui.carousel` slide and every collapsed `ui.expansion`, not only what is shown, because these usually fold one view to save room. Entries the user cannot see now are marked as such, and the model is told to say where it found an answer. Pass `read_inactive_sections=False` to `attach()` to send only a summary of each, as before. Steppers, dialogs, menus and drawers are unchanged.

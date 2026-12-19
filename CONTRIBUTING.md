@@ -20,7 +20,7 @@ git clone https://github.com/axnsantana/glimpse-ai && cd glimpse-ai
 conda env create -f environment.yml && conda activate glimpse
 ```
 
-Or with a virtual environment, on Python 3.10 or later:
+Or with a virtual environment, on Python 3.11 or later:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
@@ -37,7 +37,7 @@ pytest                # Fast tests, including every example
 pytest -m e2e         # Real Chrome against the real examples
 ```
 
-The browser tests use your installed Chrome. Without it, run `playwright install chromium` once. CI runs all three on Python 3.10, 3.12 and 3.14, on the minimum NiceGUI version and on its pre-release.
+The browser tests use your installed Chrome. Without it, run `playwright install chromium` once. CI runs all three on Python 3.11, 3.12 and 3.14, on the minimum NiceGUI version and on its pre-release.
 
 `pytest -m live` calls a real model and costs money. Changes to the prompt, the tools or how the page is serialized need it, and the maintainer can run it for your pull request. See [tests/test_fidelity.py](tests/test_fidelity.py).
 

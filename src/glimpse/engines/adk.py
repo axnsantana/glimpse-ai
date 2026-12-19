@@ -10,8 +10,8 @@ Glimpse rules for untrusted page data to every LlmAgent in it, and runs it in a 
 ADK session filled with the conversation so far. Glimpse keeps the history and budgets it, so
 nothing about a session is kept between questions and the engine stays safe to share (SEC-1).
 
-ADK is an optional extra, imported only when this engine answers (NFR-1). It needs Python 3.11
-or later. No ADK type reaches the panel: the adapter maps ADK events onto Glimpse events.
+ADK is an optional extra, imported only when this engine answers (NFR-1). No ADK type reaches
+the panel: the adapter maps ADK events onto Glimpse events.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ log = logging.getLogger('glimpse')
 APP_NAME = 'glimpse'
 USER_ID = 'glimpse-user'
 AGENT_NAME = 'glimpse_assistant'
-INSTALL_MESSAGE = 'Google ADK is not installed on the server. Run: pip install google-adk (Python 3.11 or later)'
+INSTALL_MESSAGE = 'Google ADK is not installed on the server. Run: pip install google-adk'
 
 
 def is_adk_agent(value: Any) -> bool:

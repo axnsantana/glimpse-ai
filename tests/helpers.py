@@ -45,11 +45,15 @@ def panel_of(user: User) -> GlimpsePanel:
     return panels[0]
 
 
-async def ask(panel: GlimpsePanel, question: str, timeout: float = 30) -> Turn:
-    """Ask as the user would, and wait for the whole answer."""
+async def ask(panel: GlimpsePanel, question: str) -> Turn:
+    """Ask as the user would, and wait for the whole answer.
+
+    It sets no time limit of its own: pytest-timeout stops a test that hangs, and a caller that
+    needs a different limit wraps the call in ``asyncio.timeout``.
+    """
     task = panel.ask(question)
     assert task is not None
-    await asyncio.wait_for(task, timeout)
+    await task
     # Let NiceGUI's outbox send the last update. On Python below 3.12, asyncio.wait_for can swallow a
     # cancel that lands in the same tick as its event, which delays NiceGUI's shutdown by two seconds.
     await asyncio.sleep(0.01)
