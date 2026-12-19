@@ -200,16 +200,27 @@ async def test_timeout_gives_up_with_a_message():
 
 async def test_timeout_measures_silence_after_the_latest_event():
     async def engine(messages, page):
-        await asyncio.sleep(0.05)
-        yield 'first '
-        await asyncio.sleep(0.05)
-        yield 'second '
-        await asyncio.sleep(0.1)
-        yield 'last'
+        for index in range(6):
+            await asyncio.sleep(0.05)
+            yield f'{index}'
 
-    session = session_with(engine, request_timeout=0.2, heartbeat=0.01)
+    # Twice the timeout in total, but no gap is longer than a third of it.
+    session = session_with(engine, request_timeout=0.15, heartbeat=0.01)
     turn = await run(session)
-    assert turn.status == 'done' and turn.text == 'first second last'
+    assert turn.status == 'done' and turn.text == '012345'
+
+
+async def test_timeout_still_ends_a_silence_after_streaming():
+    async def engine(messages, page):
+        for index in range(4):
+            await asyncio.sleep(0.05)
+            yield f'{index}'
+        await asyncio.sleep(60)
+        yield 'late'
+
+    session = session_with(engine, request_timeout=0.15, heartbeat=0.01)
+    turn = await run(session)
+    assert turn.status == 'error' and 'too long' in turn.error
 
 
 async def test_progress_heartbeat_during_silence():
