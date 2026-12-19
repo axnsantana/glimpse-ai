@@ -43,6 +43,7 @@ dev = [
     "matplotlib",
     "numpy",
     "openai>=3,<4",
+    "opentelemetry-sdk",
     "pandas",
     "playwright",
     "plotly",
