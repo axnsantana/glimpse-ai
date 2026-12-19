@@ -498,17 +498,18 @@ async def test_a_context_variable_set_by_an_engine_survives_its_yields():
     assert session.turns[-1].text == 'aset'
 
 
-async def test_an_approved_action_is_traced_as_a_tool_call():
-    """Action-specific attributes come later. For now an action is an execute_tool span, like a read tool."""
-    traces = Traces()
-
+def flag_action():
     @glimpse.action
     def flag(order_id: str) -> str:
         """Flag one order."""
         return 'Flagged.'
 
+    return flag
+
+
+async def ask_with_action(traces: Traces, action, approve: bool | None):
     provider = ScriptedProvider(
-        [RoundResult(tool_calls=[ToolCall('t1', 'flag', {'order_id': 'SO-7'})])],
+        [RoundResult(tool_calls=[ToolCall('t1', action.name, {'order_id': 'SO-7'})])],
         [TextMessageContent('Done.'), RoundResult()],
     )
 
@@ -516,15 +517,63 @@ async def test_an_approved_action_is_traced_as_a_tool_call():
         return canary_page()
 
     session = ChatSession(as_engine(direct_engine(provider)),
-                          GlimpseConfig(actions=(flag,), telemetry=traces.settings()), capture, lambda turn: None)
+                          GlimpseConfig(actions=(action,), telemetry=traces.settings()), capture, lambda turn: None)
     task = session.ask('Flag SO-7')
-    for _ in range(500):
-        if session.turns and session.turns[-1].approval:
-            break
-        await asyncio.sleep(0.01)
-    session.resolve_approval(session.turns[-1].approval['id'], True)
+    if approve is not None:
+        for _ in range(500):
+            if session.turns and session.turns[-1].approval:
+                break
+            await asyncio.sleep(0.01)
+        session.resolve_approval(session.turns[-1].approval['id'], approve)
     await asyncio.wait_for(task, 10)
     assert session.turns[-1].status == 'done', session.turns[-1].error
+    return session
+
+
+async def test_an_approved_action_is_traced_on_its_tool_span():
+    traces = Traces()
+    await ask_with_action(traces, flag_action(), approve=True)
     (span,) = traces.named('execute_tool flag')
     assert span.parent.span_id == traces.root().context.span_id
-    assert 'SO-7' not in traces.everything_recorded()
+    assert span.attributes['glimpse.action.level'] == 'change'
+    assert span.attributes['glimpse.action.status'] == 'done'
+    assert span.attributes['glimpse.action.confirmed'] is True
+    children = {child.name: child for child in traces.spans if child.parent and child.parent.span_id == span.context.span_id}
+    assert children['glimpse.await_approval'].attributes['glimpse.action.approval'] == 'approved'
+    assert children['glimpse.capture'].attributes['glimpse.capture.after_action'] is True, 'the page is read again'
+    assert 'SO-7' not in traces.everything_recorded(), 'action arguments are user data'
+    (point,) = traces.metrics()['glimpse.actions']
+    assert point.value == 1 and point.attributes['glimpse.action.status'] == 'done'
+
+
+async def test_a_declined_action_is_counted_by_level():
+    traces = Traces()
+    await ask_with_action(traces, flag_action(), approve=False)
+    (span,) = traces.named('execute_tool flag')
+    assert span.attributes['glimpse.action.status'] == 'declined'
+    (wait,) = traces.named('glimpse.await_approval')
+    assert wait.attributes['glimpse.action.approval'] == 'declined'
+    assert not [s for s in traces.spans if s.name == 'glimpse.capture' and s.parent.span_id == span.context.span_id]
+    (point,) = traces.metrics()['glimpse.actions']
+    assert point.attributes == {'gen_ai.agent.name': 'glimpse', 'glimpse.action.level': 'change',
+                                'glimpse.action.status': 'declined'}
+
+
+async def test_an_undo_after_the_answer_is_its_own_span_linked_to_the_action():
+    traces = Traces()
+
+    @glimpse.action(level='view')
+    def flag(order_id: str) -> glimpse.Undoable:
+        """Flag one order."""
+        return glimpse.Undoable('Flagged.', lambda: None)
+
+    session = await ask_with_action(traces, flag, approve=None)
+    (action_span,) = traces.named('execute_tool flag')
+    assert action_span.attributes['glimpse.action.undoable'] is True
+    assert await session.undo(session.turns[-1].id, 0)
+    (undo,) = traces.named('glimpse.action.undo')
+    assert [link.context.span_id for link in undo.links] == [action_span.context.span_id]
+    assert undo.attributes['gen_ai.tool.name'] == 'flag'
+    assert undo.attributes['gen_ai.conversation.id'] == traces.root().attributes['gen_ai.conversation.id']
+    statuses = {point.attributes['glimpse.action.status']: point.value for point in traces.metrics()['glimpse.actions']}
+    assert statuses == {'done': 1, 'undone': 1}
