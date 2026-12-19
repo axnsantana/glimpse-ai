@@ -615,3 +615,64 @@ def test_screenshots_capture_real_widgets_with_withheld_parts_painted_over(page,
     assert 'has not allowed images of it' in ask(page, 'look private-photo')
     assert 'not on screen (inactive tab)' in ask(page, 'look depots')
     assert not page.errors
+
+
+def test_an_agent_pairs_through_the_panel_and_its_action_waits_for_allow(page, serve):
+    """glimpse[mcp] in a real browser: the Connect dialog's token works, and the approval card shows in the tab."""
+    import asyncio
+    import threading
+
+    pytest.importorskip('mcp')
+    import httpx2
+    from mcp import Client
+    from mcp.client.streamable_http import streamable_http_client
+
+    url = serve('15')
+    page.goto(url)
+    open_panel(page)
+    panel = page.locator('[data-glimpse=panel]')
+    panel.get_by_role('button', name='Connect an agent').click()
+    dialog = panel.get_by_role('dialog', name='Connect an agent')
+    dialog.wait_for()
+    command = dialog.locator('pre').first.inner_text()
+    token = command.split('Bearer ')[1].rstrip('"')
+    assert command.startswith(f'claude mcp add --transport http glimpse {url}/_glimpse/mcp')
+    panel.get_by_role('button', name='Agent connected').wait_for()
+    page.screenshot(path=SHOTS / 'mcp-connect.png')
+
+    async def use(name: str, arguments: dict):
+        headers = {'Authorization': f'Bearer {token}'}
+        async with httpx2.AsyncClient(headers=headers, timeout=30) as raw, \
+                Client(streamable_http_client(f'{url}/_glimpse/mcp', http_client=raw)) as client:
+            return await client.call_tool(name, arguments)
+
+    def start(name: str, arguments: dict) -> tuple[threading.Thread, dict]:
+        # Playwright's sync API owns this thread's event loop, so the agent runs in a thread of its own.
+        outcome: dict = {}
+        thread = threading.Thread(target=lambda: outcome.update(result=asyncio.run(use(name, arguments))))
+        thread.start()
+        return thread, outcome
+
+    def call(name: str, arguments: dict):
+        thread, outcome = start(name, arguments)
+        thread.join(30)
+        return outcome['result']
+
+    result = call('get_page', {})
+    assert 'SO-1003' in result.content[0].text
+    panel.get_by_text('An agent is working on this page').wait_for()
+
+    thread, outcome = start('flag_order', {'order': 'SO-1003', 'reason': 'Late delivery'})
+    card = panel.locator('.approval')
+    card.wait_for()
+    assert 'Flag an order for review' in card.inner_text() and 'SO-1003' in card.inner_text()
+    card.get_by_role('button', name='Allow', exact=True).click()
+    thread.join(20)
+    assert outcome['result'].content[0].text.startswith('SO-1003 is flagged.')
+    page.get_by_role('gridcell', name='Late delivery').wait_for()
+
+    page.reload()  # storage_secret: the pairing follows the browser.
+    open_panel(page)
+    panel.get_by_role('button', name='Agent connected').wait_for()
+    assert 'SO-1003' in call('get_page', {}).content[0].text
+    assert not page.errors

@@ -23,7 +23,7 @@ def test_core_does_not_import_nicegui_or_any_provider():
     output = run_python(
         'import sys, glimpse\n'
         'print(sorted(m for m in ("nicegui", "anthropic", "openai", "plotly", "numpy", "pandas", "ag_ui", '
-        '"google.adk", "google.genai", "google.auth", "opentelemetry") if m in sys.modules))'
+        '"google.adk", "google.genai", "google.auth", "opentelemetry", "mcp") if m in sys.modules))'
     )
     assert output == '[]'
 
@@ -87,7 +87,7 @@ def required_dependencies() -> list[str]:
 def test_declared_dependencies_stay_near_zero():
     assert [item.split('>')[0] for item in required_dependencies()] == ['nicegui']
     text = (ROOT / 'pyproject.toml').read_text()
-    for extra in ('anthropic', 'openai', 'vertex', 'gemini', 'adk'):
+    for extra in ('anthropic', 'openai', 'vertex', 'gemini', 'adk', 'mcp'):
         assert f'{extra} = [' in text, f'{extra} stays an optional extra'
 
 

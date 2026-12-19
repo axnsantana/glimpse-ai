@@ -32,6 +32,7 @@ openai = ["openai>=3,<4"]
 vertex = ["anthropic[vertex]>=2.3,<3", "google-genai>=2.34,<3"]
 gemini = ["google-genai>=2.34,<3"]
 otel = ["opentelemetry-api>=1.30"]
+mcp = ["mcp>=2.4,<3"]
 adk = ["google-adk>=2.14,<3"]
 dev = [
     "ag-ui-protocol>=1.0",
@@ -39,6 +40,7 @@ dev = [
     "google-adk>=2.14,<3",
     "google-genai>=2.34,<3",
     "matplotlib",
+    "mcp>=2.4,<3",
     "numpy",
     "openai>=3,<4",
     "opentelemetry-sdk",

@@ -82,6 +82,18 @@ header h2 { margin: 0; flex: 1; font-size: 15px; font-weight: 600; }
 .source { padding: 2px 8px; border: 1px solid var(--line); border-radius: 10px; color: var(--fg-soft); font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source:hover { background: var(--bg-hover); color: var(--fg); }
 
+.question.agent { align-self: flex-start; background: var(--bg-soft); color: var(--fg-soft); font-size: 12.5px; border-radius: 12px; }
+.agent-dot { display: none; width: 8px; height: 8px; border-radius: 50%; background: #2f9e44; }
+.paired .agent-dot { display: inline-block; }
+.connect { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--bg-soft); }
+.connect h3 { margin: 0; font-size: 13.5px; font-weight: 650; }
+.connect p { margin: 0; font-size: 12.5px; color: var(--fg-soft); }
+.connect pre { margin: 0; padding: 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); font-size: 11.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.connect .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.connect .buttons button { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); font-size: 12.5px; }
+.connect .buttons .danger { color: var(--danger); }
+
 .approval { border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--bg-soft); }
 .approval.consequential { border-color: var(--danger); }
 .approval h3 { margin: 0; font-size: 13.5px; font-weight: 650; }
@@ -144,8 +156,19 @@ export default {
     this.follow = true;
     this.buildPanel();
     this.setOpen(Boolean(this.config.open));
+    this.setAgentStatus(this.config.paired);
+    if (this.config.mcp) {
+      // The agent works on the tab used most recently, so tell the server when this one is used.
+      this.onFocus = () => { if (document.visibilityState === "visible") this.$emit("glimpse_focus", {}); };
+      window.addEventListener("focus", this.onFocus);
+      document.addEventListener("visibilitychange", this.onFocus);
+    }
   },
   unmounted() {
+    if (this.onFocus) {
+      window.removeEventListener("focus", this.onFocus);
+      document.removeEventListener("visibilitychange", this.onFocus);
+    }
     this.setPushed(false);
     this.themeObserver?.disconnect();
     this.host?.remove();
@@ -175,10 +198,22 @@ export default {
 
       const header = make("header");
       header.appendChild(make("h2", "", config.title));
-      const clear = make("button", "icon", "New chat");
-      clear.type = "button";
-      clear.addEventListener("click", () => this.$emit("glimpse_clear", {}));
-      header.appendChild(clear);
+      if (config.mcp) {
+        this.connectButton = make("button", "icon connect-button");
+        this.connectButton.type = "button";
+        this.connectButton.appendChild(make("span", "agent-dot"));
+        this.connectButton.appendChild(document.createTextNode(" Agent"));
+        this.connectButton.title = "Connect an agent";
+        this.connectButton.setAttribute("aria-label", "Connect an agent");
+        this.connectButton.addEventListener("click", () => this.$emit("glimpse_mcp_open", {}));
+        header.appendChild(this.connectButton);
+      }
+      if (config.chat !== false) {
+        const clear = make("button", "icon", "New chat");
+        clear.type = "button";
+        clear.addEventListener("click", () => this.$emit("glimpse_clear", {}));
+        header.appendChild(clear);
+      }
       const close = make("button", "icon", "Close");
       close.type = "button";
       close.addEventListener("click", () => this.setOpen(false));
@@ -193,6 +228,7 @@ export default {
         this.follow = this.log.scrollHeight - this.log.scrollTop - this.log.clientHeight < 40;
       });
       this.panel.appendChild(this.log);
+      this.connectBox = null;
       this.showEmpty();
 
       const form = make("form");
@@ -217,7 +253,7 @@ export default {
         event.preventDefault();
         this.submit();
       });
-      this.panel.appendChild(form);
+      if (config.chat !== false) this.panel.appendChild(form);
 
       this.panel.addEventListener("keydown", (event) => {
         if (event.key === "Escape") this.setOpen(false);
@@ -251,7 +287,53 @@ export default {
       this.panel.hidden = !open;
       this.launcher.hidden = open;
       this.setPushed(open && this.config.push);
-      if (open) this.input.focus();
+      if (open && this.config.chat !== false) this.input.focus();
+      if (open && this.onFocus) this.onFocus();
+    },
+    setAgentStatus(paired) {
+      this.root.classList.toggle("paired", Boolean(paired));
+      if (this.connectButton) {
+        const label = paired ? "Agent connected" : "Connect an agent";
+        this.connectButton.title = label;
+        this.connectButton.setAttribute("aria-label", label);
+      }
+    },
+    showConnect(info) {
+      // Every value here comes from the server, and is set with textContent only.
+      this.hideConnect();
+      const box = make("div", "connect");
+      box.setAttribute("role", "dialog");
+      box.setAttribute("aria-label", "Connect an agent");
+      box.appendChild(make("h3", "", "Connect an agent"));
+      box.appendChild(make("p", "", info.intro));
+      for (const [label, text] of info.snippets) {
+        box.appendChild(make("p", "", label));
+        box.appendChild(make("pre", "", text));
+      }
+      for (const note of info.notes) box.appendChild(make("p", "", note));
+      const buttons = make("div", "buttons");
+      if (info.paired && info.can_disconnect) {
+        const disconnect = make("button", "danger", "Disconnect");
+        disconnect.type = "button";
+        disconnect.addEventListener("click", () => {
+          this.$emit("glimpse_mcp_disconnect", {});
+          this.hideConnect();
+        });
+        buttons.appendChild(disconnect);
+      }
+      const close = make("button", "", "Close");
+      close.type = "button";
+      close.addEventListener("click", () => this.hideConnect());
+      buttons.appendChild(close);
+      box.appendChild(buttons);
+      this.connectBox = box;
+      this.log.prepend(box);
+      this.log.scrollTop = 0;
+      this.setOpen(true);
+    },
+    hideConnect() {
+      if (this.connectBox) this.connectBox.remove();
+      this.connectBox = null;
     },
     setPushed(pushed) {
       if (pushed && !document.getElementById("glimpse-push-style")) {
@@ -266,9 +348,12 @@ export default {
     },
     showEmpty() {
       this.log.replaceChildren();
+      if (this.connectBox) this.log.appendChild(this.connectBox);
       const empty = make("div", "empty");
-      empty.appendChild(make("p", "", "Ask about anything on this page. The assistant reads the page when you send your question."));
-      if (this.config.suggestions.length) {
+      empty.appendChild(make("p", "", this.config.chat === false
+        ? "Connect an agent to let it read this page. What it does shows here."
+        : "Ask about anything on this page. The assistant reads the page when you send your question."));
+      if (this.config.suggestions.length && this.config.chat !== false) {
         const list = make("div", "suggestions");
         for (const suggestion of this.config.suggestions) {
           const button = make("button", "suggestion", suggestion);
@@ -293,9 +378,12 @@ export default {
     upsert(turn) {
       let nodes = this.turnNodes.get(turn.id);
       if (!nodes) {
-        if (this.turnNodes.size === 0) this.log.replaceChildren();
+        if (this.turnNodes.size === 0) {
+          this.log.replaceChildren();
+          if (this.connectBox) this.log.appendChild(this.connectBox);
+        }
         const root = make("div", "turn");
-        root.appendChild(make("div", "question", turn.question));
+        root.appendChild(make("div", turn.agent ? "question agent" : "question", turn.question));
         const answer = make("div", "answer");
         root.appendChild(answer);
         this.log.appendChild(root);

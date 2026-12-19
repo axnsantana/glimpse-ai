@@ -507,3 +507,36 @@ async def test_14_looks_at_widgets_with_no_readable_data_and_never_at_the_withhe
         image, = turn.images
         assert image['mime'] == 'image/png' and image['label'] == 'Units sold'
         assert 'What the assistant saw' in turn.text
+
+
+# 15: an outside agent through MCP.
+
+
+async def test_15_an_agent_reads_filters_and_asks_before_flagging(open_example):
+    import pytest
+
+    pytest.importorskip('mcp')
+    from glimpse.adapters.nicegui.mcp import browser_id
+
+    from .test_mcp import agent, text_of, until
+
+    async with open_example('15') as user:
+        await user.open('/')
+        panel = panel_of(user)
+        assert panel.props['config']['chat'] is False
+        panel.agents.show_connect(panel)
+        assert browser_id(panel.client).startswith('browser:')  # storage_secret: the pairing follows the browser.
+        token = panel.agents.hub.pair(browser_id(panel.client))
+        session = panel.session
+        async with agent(token) as client:
+            page = text_of(await client.call_tool('get_page', {}))
+            assert 'SO-1003' in page
+            names = {tool.name for tool in (await client.list_tools()).tools}
+            assert {'filter_table', 'flag_order', 'undo_last_action'} <= names
+            call = asyncio.create_task(client.call_tool('flag_order', {'order': 'SO-1003', 'reason': 'Late'}))
+            await until(lambda: session.turns[-1].approval is not None)
+            session.resolve_approval(session.turns[-1].approval['id'], True)
+            assert text_of(await call).startswith('SO-1003 is flagged.')
+            rows = text_of(await client.call_tool('get_rows', {'element_id': next(
+                element.id for element in session.turns[-1].page.elements if element.kind == 'table')}))
+        assert '"order": "SO-1003", "region": "EMEA", "amount": 161, "flagged": "Late"' in rows

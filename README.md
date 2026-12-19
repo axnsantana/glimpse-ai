@@ -27,7 +27,7 @@ Users get a side panel where they can ask about what is on their screen. The ass
 pip install "glimpse-ai[anthropic]"
 ```
 
-Pick the extra for your model: `anthropic`, `vertex` for Google Cloud Vertex AI, `gemini`, `openai` for OpenAI and local models, and `adk` for Google ADK agents, and `otel` for OpenTelemetry tracing. The package is `glimpse-ai`, and you import it as `glimpse`. Python 3.11 or later and NiceGUI 3.19 or 4 are required.
+Pick the extra for your model: `anthropic`, `vertex` for Google Cloud Vertex AI, `gemini`, `openai` for OpenAI and local models, and `adk` for Google ADK agents, `otel` for OpenTelemetry tracing, and `mcp` to let agents such as Claude Code use your pages. The package is `glimpse-ai`, and you import it as `glimpse`. Python 3.11 or later and NiceGUI 3.19 or 4 are required.
 
 ## Try it
 
@@ -60,6 +60,8 @@ Each one is a small runnable app, and each one runs in the test suite as it ship
 | 11 | [Cloud and agents](https://github.com/axnsantana/glimpse-ai/blob/main/examples/11_cloud_and_agents.py) | Vertex AI with a project and region, the council engine, and your own ADK agent |
 | 12 | [Page actions](https://github.com/axnsantana/glimpse-ai/blob/main/examples/12_actions.py) | Letting the assistant change the page, with approval for anything beyond the view |
 | 13 | [Observability](https://github.com/axnsantana/glimpse-ai/blob/main/examples/13_observability.py) | One OpenTelemetry trace per question, with no page text in it by default |
+| 14 | [Screenshots](https://github.com/axnsantana/glimpse-ai/blob/main/examples/14_screenshots.py) | Looking at a map, a 3D scene and a matplotlib chart it cannot read as data |
+| 15 | [Agents through MCP](https://github.com/axnsantana/glimpse-ai/blob/main/examples/15_mcp.py) | Claude Code or another agent uses the page, with the same tools and approval cards |
 
 ## What makes it different
 
@@ -74,6 +76,7 @@ Passing data to a chat function by hand works until users start filtering. Then 
 | **Your model** | Claude and Gemini, on their APIs or on Vertex AI, OpenAI, local models, a council of models that checks its answers, a Google ADK agent, or your own. No cloud service of ours, and no agent framework required |
 | **Acts when you allow it** | Optional: `view_actions=True` lets it filter, sort, zoom and open tabs, with Undo. Mark your own functions with `@glimpse.action`, and anything beyond a change to the view waits for the user to approve it. See [page actions](https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md) |
 | **Looks when you allow it** | Optional: `screenshots="unreadable"` lets it look at an image of a map, a 3D scene or another widget it cannot read as data, when a question needs it. See [screenshots](https://github.com/axnsantana/glimpse-ai/blob/main/docs/screenshots.md) |
+| **Open to your agents** | Optional: `mcp=True` lets Claude Code, Claude Desktop or Cursor use a page the user paired from the panel, with the same tools, approval cards and Undo. See [agents through MCP](https://github.com/axnsantana/glimpse-ai/blob/main/docs/mcp.md) |
 | **Small** | NiceGUI is the only required dependency |
 
 ![The panel beside a host app with its own drawers and hostile CSS](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/existing-layout.png)
@@ -93,6 +96,7 @@ Everything runs in your NiceGUI process. Read [Data flow](https://github.com/axn
 - [Engines: direct, council, ADK and your own](https://github.com/axnsantana/glimpse-ai/blob/main/docs/engines.md)
 - [Page actions](https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md)
 - [Screenshots](https://github.com/axnsantana/glimpse-ai/blob/main/docs/screenshots.md): images of widgets with no readable data
+- [Agents through MCP](https://github.com/axnsantana/glimpse-ai/blob/main/docs/mcp.md): Claude Code and other agents on your pages
 - [Data flow](https://github.com/axnsantana/glimpse-ai/blob/main/docs/data-flow.md)
 - [Observability](https://github.com/axnsantana/glimpse-ai/blob/main/docs/observability.md): OpenTelemetry traces and metrics
 - [Visibility policy](https://github.com/axnsantana/glimpse-ai/blob/main/docs/visibility-policy.md): what counts as "seen"

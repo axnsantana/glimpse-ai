@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Agents through MCP.** `attach(mcp=True)` serves an MCP endpoint at `/_glimpse/mcp` on the app's own server, so Claude Code, Claude Desktop, Cursor and other MCP clients can use a page: `get_page`, the read tools, `look_at`, view actions, your `@glimpse.action` functions and `undo_last_action`. The agent works on a browser tab the user paired by pressing **Agent** in the panel, which shows a ready-to-paste command with a token. Actions beyond the view still wait for **Allow** in that tab, the panel lists everything the agent does, and **Disconnect** ends the pairing. Only clients on the same computer are served unless you pass `mcp_allow_remote=True`. `mcp="dev"` skips the token for local development. `engine=None` gives a panel for agents only, with no model key. Install with `pip install "glimpse-ai[mcp]"`. See [docs/mcp.md](docs/mcp.md) and example 15.
+- With `mcp=` on, action names `get_page`, `undo_last_action` and `look_at` are reserved.
+
 ## 0.4.0 (2026-12-19)
 
 - **Screenshots.** `attach(screenshots="unreadable")` lets the assistant look at an image of a widget it cannot read as text, such as a map, a 3D scene, a picture or a bar chart drawn with matplotlib, through a new read-only `look_at` tool. `"all"` also covers charts it can read. It is off by default, offered only for elements on screen and only to models that take images (Claude, Gemini, and OpenAI's GPT-4o and later, or any model with `vision=True`). Images are captured in the user's browser, or rendered on the server for matplotlib, with withheld parts painted over. `describe(element, screenshot=False)` keeps an element out, `redact_image=` can change or withhold an image, `max_screenshots=` and `screenshot_size=` limit them, and images count toward the budget. The inspector shows each image sent. Custom engines can call `await page.capture(element_id)`. See [docs/screenshots.md](docs/screenshots.md) and example 14.
