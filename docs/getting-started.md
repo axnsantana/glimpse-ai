@@ -58,7 +58,7 @@ Under each answer, open **What the assistant saw**. It shows exactly what was se
 | `context=` | Facts the screen does not show, as a string or a function. End users can extract this text |
 | `exclude_fields=` | Column or input names to withhold, as strings or compiled regular expressions |
 | `redact=` | A function run on every string before it can leave the process |
-| `budget=` | The most tokens one request may use. The default is 16,000 |
+| `budget=` | The most tokens one request may use. The default is 16,000. `"model"` uses the model's whole context window, and `None` sets no limit ([models.md](models.md)) |
 | `visibility=` | `"visible"` (the default) or `"reachable"`. See [visibility-policy.md](visibility-policy.md) |
 | `read_inactive_sections=False` | Send a summary of each inactive tab, carousel slide and collapsed expansion, instead of its content |
 | `suggestions=` | Starter questions shown in an empty conversation |

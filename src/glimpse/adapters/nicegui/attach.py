@@ -11,7 +11,7 @@ from nicegui import app, ui
 from nicegui.client import Client
 
 from ...actions import Action, ActionRecord
-from ...builder import check_budget
+from ...builder import check_budget, resolve_budget
 from ...config import GlimpseConfig, Pricing
 from ...engines import resolve_engine
 from ...events import Usage
@@ -33,7 +33,7 @@ def attach(
     location: str | None = None,
     context: str | Callable[[], str] = '',
     system_prompt: Any = None,
-    budget: int = 16000,
+    budget: int | str | None = 16000,
     visibility: str = 'visible',
     read_inactive_sections: bool = True,
     exclude_fields: Collection[Any] = (),
@@ -82,7 +82,8 @@ def attach(
     :param location: the Vertex AI location for vertex: models. Default: GOOGLE_CLOUD_LOCATION, then "global"
     :param context: extra facts for the assistant, or a function returning them. End users can extract this text
     :param system_prompt: replaces the built-in system prompt exactly (a string, or a function of the page)
-    :param budget: the most tokens one request may use, estimated unless count_tokens is exact
+    :param budget: the most input tokens one request may use, estimated unless count_tokens is exact. "model"
+        uses the model's context window, less its output tokens. None sends the whole page and conversation
     :param visibility: "visible" reads what is on screen, and inactive tabs, slides and expansions. "reachable"
         also reads other steps, and closed dialogs, menus and drawers
     :param read_inactive_sections: read the content of inactive tabs, carousel slides and collapsed expansions, with
@@ -149,9 +150,10 @@ def attach(
     if (actions or view_actions) and type(resolved).__name__ == 'CouncilEngine':
         log.warning('Glimpse: the council engine only reads in this version, so the actions passed to attach() '
                     'are not offered to it.')
+    config = resolve_budget(config, resolved)
     overhead = getattr(resolved, 'overhead_text', None)
     if overhead is not None:
-        check_budget(budget, overhead(PageContext()), count_tokens, getattr(resolved, 'reserved_tokens', 0))
+        check_budget(config.budget, overhead(PageContext()), count_tokens, getattr(resolved, 'reserved_tokens', 0))
     options = {'title': title, 'suggestions': tuple(suggestions), 'width': width, 'push': push, 'open': open,
                'inspector': inspector}
 

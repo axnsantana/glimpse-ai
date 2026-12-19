@@ -412,12 +412,16 @@ export default {
         box.appendChild(make("div", "", "The page was not captured for this answer."));
         return;
       }
-      box.appendChild(make("div", "", `${data.tokens.toLocaleString()} of ${data.budget.toLocaleString()} budget tokens, estimated.`));
-      const meter = make("div", "meter");
-      const bar = make("span");
-      bar.style.width = `${Math.min(100, (100 * data.tokens) / data.budget)}%`;
-      meter.appendChild(bar);
-      box.appendChild(meter);
+      if (data.budget === null) {
+        box.appendChild(make("div", "", `${data.tokens.toLocaleString()} tokens, estimated. No budget limit.`));
+      } else {
+        box.appendChild(make("div", "", `${data.tokens.toLocaleString()} of ${data.budget.toLocaleString()} budget tokens, estimated.`));
+        const meter = make("div", "meter");
+        const bar = make("span");
+        bar.style.width = `${Math.min(100, (100 * data.tokens) / data.budget)}%`;
+        meter.appendChild(bar);
+        box.appendChild(meter);
+      }
       const parts = make("div", "parts");
       for (const [name, tokens] of data.parts) {
         parts.appendChild(make("span", "", name));

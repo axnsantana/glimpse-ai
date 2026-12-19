@@ -12,6 +12,8 @@ from .serialize import Serializer, text_serializer
 from .tokens import estimate_tokens
 
 MIN_BUDGET = 1000
+MODEL_BUDGET = 'model'
+"""budget= value that uses the model's whole context window."""
 VISIBILITY_POLICIES = ('visible', 'reachable')
 
 
@@ -29,7 +31,9 @@ class Pricing:
 @dataclass(frozen=True)
 class GlimpseConfig:
     context: str | Callable[[], str] = ''
-    budget: int = 16000
+    budget: int | str | None = 16000
+    """The most input tokens one request may use. None sends everything, with no limit. "model" uses the
+    model's context window, less its output tokens, and is resolved to a number by resolve_budget()."""
     visibility: str = 'visible'
     read_inactive_sections: bool = True
     exclude_fields: Collection[Any] = ()
@@ -66,7 +70,10 @@ class GlimpseConfig:
     """Whether the model takes images. None asks the engine, which knows the common cloud models."""
 
     def __post_init__(self) -> None:
-        if self.budget < MIN_BUDGET:
+        if isinstance(self.budget, str):
+            if self.budget != MODEL_BUDGET:
+                raise ValueError(f'budget must be a number of tokens, "{MODEL_BUDGET}" or None, got {self.budget!r}.')
+        elif self.budget is not None and (isinstance(self.budget, bool) or self.budget < MIN_BUDGET):
             raise ValueError(f'budget must be at least {MIN_BUDGET} tokens, got {self.budget}.')
         if self.visibility not in VISIBILITY_POLICIES:
             raise ValueError(f'visibility must be one of {VISIBILITY_POLICIES}, got {self.visibility!r}.')

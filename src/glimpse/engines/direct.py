@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
@@ -119,6 +120,32 @@ def parse_model(model: str) -> tuple[str, str]:
     return 'openai', model
 
 
+CONTEXT_WINDOWS: tuple[tuple[str, int], ...] = (
+    # Checked 2026-12-19 against each provider's model pages. The first matching pattern wins.
+    (r'claude-(opus|sonnet)-4(-[0-5])?(-\d{8})?$', 200_000),
+    (r'claude-(haiku-4|3)', 200_000),
+    (r'claude-', 1_000_000),
+    (r'gemini-(1\.5|[2-9])|gemini-.*latest', 1_048_576),
+    (r'gpt-(6|4\.1)', 1_000_000),
+    (r'gpt-5', 400_000),
+    (r'gpt-4o|o[1-4]', 128_000),
+)
+"""Patterns over the model name, without its provider prefix, and their context windows in tokens.
+Claude Opus and Sonnet 4.6 and later, and the Claude 5 family, have 1M; earlier Claude 4 models and
+Haiku 4.5 have 200K."""
+
+
+def context_window(model: str | None) -> int | None:
+    """The context window of a known model, in tokens, or None when Glimpse does not know it."""
+    if not model:
+        return None
+    _provider, name = parse_model(model)
+    for pattern, size in CONTEXT_WINDOWS:
+        if re.match(pattern, name):
+            return size
+    return None
+
+
 @dataclass(frozen=True)
 class GoogleCloud:
     """Where Vertex AI calls go. Credentials come from Application Default Credentials, not a key."""
@@ -201,6 +228,8 @@ class DirectEngine:
     :param api_key: a key for the provider, instead of its environment variable. Not used by vertex:
     :param project: the Google Cloud project for vertex: models, instead of GOOGLE_CLOUD_PROJECT
     :param location: the Vertex AI location, instead of GOOGLE_CLOUD_LOCATION. Default "global"
+    :param context_window: the model's context window in tokens, for budget="model", when Glimpse does not know
+        the model, such as a local one
     """
 
     def __init__(
@@ -216,8 +245,10 @@ class DirectEngine:
         max_tool_rounds: int = 4,
         effort: str = 'medium',
         provider: Provider | None = None,
+        context_window: int | None = None,
     ) -> None:
         self.model = model
+        self._context_window = context_window
         self.system_prompt = system_prompt
         self.api_key = api_key
         self.base_url = base_url
@@ -237,6 +268,17 @@ class DirectEngine:
     def accepts_images(self) -> bool:
         """Whether the look_at tool can be offered. attach(vision=...) overrides it."""
         return bool(self.image_family)
+
+    @property
+    def context_window(self) -> int | None:
+        """The model's context window in tokens, for budget="model". None when Glimpse does not know the model."""
+        if self._context_window is not None:
+            return self._context_window
+        if self._provider is not None:
+            return None
+        from . import detect_model
+
+        return context_window(self.model or detect_model())
 
     def system_for(self, page: PageContext) -> str:
         """The system prompt this engine sends for a page."""

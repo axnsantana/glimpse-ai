@@ -373,7 +373,8 @@ class TurnTrace:
         """Record the budget fit on the root, and the model input when content capture is on."""
         report = page.report
         _safe(self.root.set_attributes, {
-            'glimpse.budget.limit': report.budget,
+            # No limit attribute when the request had no budget (budget=None).
+            **({'glimpse.budget.limit': report.budget} if report.budget is not None else {}),
             'glimpse.budget.used': report.used,
             'glimpse.budget.page_tokens': report.page_tokens,
             'glimpse.budget.history_tokens': report.history_tokens,

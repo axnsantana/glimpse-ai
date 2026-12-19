@@ -22,7 +22,7 @@ from typing import Any
 
 from . import telemetry
 from .actions import Action, ActionError, ActionRecord, Undoable, convert_arguments
-from .builder import _redact_page, prepare_request
+from .builder import _redact_page, prepare_request, resolve_budget
 from .config import GlimpseConfig
 from .engine import Engine, EngineError, Message
 from .events import (
@@ -196,7 +196,7 @@ class ChatSession:
         screenshot: Callable[[ElementSnapshot, int], Awaitable[Image]] | None = None,
     ) -> None:
         self.engine = engine
-        self.config = config
+        self.config = resolve_budget(config, engine)
         self.capture = capture
         self.on_turn = on_turn
         self.run_in_page = run_in_page
