@@ -60,7 +60,7 @@ def index() -> None:
     with ui.row():
         with ui.card():
             ui.label('Sites')
-            sites = ui.leaflet(center=(40.42, -3.70), zoom=6).classes('w-96 h-64')
+            sites = ui.leaflet(center=(40.9, -0.77), zoom=6).classes('w-96 h-64')
             sites.marker(latlng=(40.42, -3.70))
             sites.marker(latlng=(41.39, 2.17))
         with ui.card():
