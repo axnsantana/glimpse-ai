@@ -43,18 +43,32 @@ def dashboard() -> None:
     orders = make_orders()
     ui.label('Orders').classes('text-h6')
     grid = ui.aggrid({
-        'columnDefs': [{'field': 'order', 'headerName': 'Order'}, {'field': 'region', 'headerName': 'Region'},
+        'columnDefs': [{'field': 'order', 'headerName': 'Order'},
+                       {'field': 'region', 'headerName': 'Region', 'filter': 'agTextColumnFilter'},
                        {'field': 'amount', 'headerName': 'Amount', 'filter': 'agNumberColumnFilter'},
                        {'field': 'flagged', 'headerName': 'Flagged'}],
+        'defaultColDef': {'flex': 1, 'minWidth': 100},
         'rowData': orders,
     }).classes('h-96')
+    kept: dict = {}
+
+    def restore_view() -> None:
+        """Put back the filters and sort a redraw cleared. AG Grid fires gridReady once the new grid exists."""
+        if kept:
+            grid.run_grid_method('setFilterModel', kept.pop('filters'))
+            grid.run_grid_method('applyColumnState', {'state': kept.pop('columns'), 'applyOrder': True})
+
+    grid.on('gridReady', restore_view)
 
     @glimpse.action(label='Flag an order for review')
-    def flag_order(order: str, reason: str) -> str:
+    async def flag_order(order: str, reason: str) -> str:
         """Flag one order for review by the finance team."""
         row = next((row for row in orders if row['order'] == order), None)
         if row is None:
             raise glimpse.ActionError(f'There is no order {order}.')
+        # Changing the grid's options redraws it, which clears its filters and sort, so keep them for restore_view.
+        kept['filters'] = await grid.run_grid_method('getFilterModel')
+        kept['columns'] = await grid.run_grid_method('getColumnState')
         row['flagged'] = reason
         grid.options['rowData'] = orders
         grid.update()

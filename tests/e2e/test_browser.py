@@ -662,6 +662,12 @@ def test_an_agent_pairs_through_the_panel_and_its_action_waits_for_allow(page, s
     assert 'SO-1003' in result.content[0].text
     panel.get_by_text('An agent is working on this page').wait_for()
 
+    # A filter the agent sets stays on through an action that changes the data (example 15 updates one row).
+    filtered = call('filter_table', {'element_id': next(line.split(']')[0][1:] for line in result.content[0].text.splitlines()
+                                                         if line.startswith('[table-')),
+                                     'column': 'Region', 'op': 'equals', 'value': 'EMEA'})
+    assert not filtered.is_error, filtered.content[0].text
+    page.get_by_role('gridcell', name='SO-1001').wait_for(state='detached')
     thread, outcome = start('flag_order', {'order': 'SO-1003', 'reason': 'Late delivery'})
     card = panel.locator('.approval')
     card.wait_for()
@@ -670,6 +676,7 @@ def test_an_agent_pairs_through_the_panel_and_its_action_waits_for_allow(page, s
     thread.join(20)
     assert outcome['result'].content[0].text.startswith('SO-1003 is flagged.')
     page.get_by_role('gridcell', name='Late delivery').wait_for()
+    page.get_by_role('gridcell', name='SO-1001').wait_for(state='detached', timeout=5000)  # Americas: filtered out.
 
     page.reload()  # storage_secret: the pairing follows the browser.
     open_panel(page)
