@@ -102,7 +102,7 @@ def adk_page() -> None:
     try:
         agent = adk_agent()
     except ImportError:
-        ui.label('This page needs Google ADK: pip install google-adk (Python 3.11 or later).')
+        ui.label('This page needs Google ADK: pip install google-adk.')
         return
     glimpse.attach(engine=agent, title='Assistant (ADK)', suggestions=[QUESTION])
 

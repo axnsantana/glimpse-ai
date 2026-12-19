@@ -8,8 +8,8 @@ You choose the model, and Glimpse does not depend on any cloud service of its ow
 |---|---|---|---|
 | `anthropic:claude-opus-5-5` | Anthropic | The `anthropic` package | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or an `ant auth login` profile |
 | `vertex:claude-opus-5-5` | Claude on Google Cloud Vertex AI | `anthropic[vertex]` | A Google Cloud project and Application Default Credentials |
-| `vertex:gemini-flash-latest` | Gemini on Google Cloud Vertex AI | `google-genai`, Python 3.11 or later | A Google Cloud project and Application Default Credentials |
-| `gemini:gemini-flash-latest` | Gemini API | `google-genai`, Python 3.11 or later | `GEMINI_API_KEY` or `GOOGLE_API_KEY` |
+| `vertex:gemini-flash-latest` | Gemini on Google Cloud Vertex AI | `google-genai` | A Google Cloud project and Application Default Credentials |
+| `gemini:gemini-flash-latest` | Gemini API | `google-genai` | `GEMINI_API_KEY` or `GOOGLE_API_KEY` |
 | `openai:gpt-5` | OpenAI | The `openai` package | `OPENAI_API_KEY` |
 | `ollama:llama3.2` | A local Ollama server | The `openai` package | None |
 

@@ -208,7 +208,8 @@ async def test_live_answers():
             panel.session.engine = glimpse.DirectEngine(model)
             panel.session.config = replace(panel.session.config, probe=False)
             await _apply(user, case)
-            turn = await ask(panel, case.question, timeout=180)
+            async with asyncio.timeout(180):
+                turn = await ask(panel, case.question)
             text = turn.text.replace(',', '')
             good = turn.status == 'done' and all(answer in text for answer in expected_answers(case))
             passed.setdefault(case.category, []).append(good)
@@ -286,7 +287,8 @@ async def test_live_answers_from_other_sections():
             panel = panel_of(user)
             panel.session.engine = glimpse.DirectEngine(model)
             user.javascript_rules[PROBE_SCRIPT] = _browser_reply(user, *states)
-            turn = await ask(panel, question, timeout=180)
+            async with asyncio.timeout(180):
+                turn = await ask(panel, question)
             text = turn.text.replace(',', '')
             # A right answer states the filtered value first. It may then mention the unfiltered one, as in
             # "60 of the 240 orders", but an answer that ignored the filter leads with it.

@@ -1,8 +1,8 @@
 """Gemini, through the google-genai SDK, on the Gemini API or on Vertex AI.
 
-Needs the google-genai package, an optional extra that requires Python 3.11 or later. With an
-API key it calls the Gemini API. With a Google Cloud project and location it calls Vertex AI,
-using Application Default Credentials.
+Needs the google-genai package, an optional extra. With an API key it calls the Gemini API.
+With a Google Cloud project and location it calls Vertex AI, using Application Default
+Credentials.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ class GeminiProvider:
             from google.genai import types
         except ImportError as error:
             raise EngineError('The Google Gen AI SDK is not installed on the server. '
-                              'Run: pip install google-genai (Python 3.11 or later)') from error
+                              'Run: pip install google-genai') from error
         self.types = types
         self.model = model
         self.platform = 'vertex' if vertex else 'gemini'

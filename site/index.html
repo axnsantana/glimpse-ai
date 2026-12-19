@@ -201,7 +201,7 @@ footer { margin-top: 80px; border-top: 1px solid var(--line); padding-block: 24p
     <p>Add <code>glimpse.attach()</code> to a page, or call it once at module level to cover the whole app, including <code>ui.sub_pages</code>. Users get a side panel that makes room for itself next to your layout.</p>
     <p>No key yet? The panel runs in a labelled offline demo that answers from simple rules, so you can see what it reads before you connect a model.</p>
     <div class="install"><code id="install">pip install "glimpse-ai[anthropic]"</code><button type="button" id="copy">Copy</button></div>
-    <p class="small">Needs Python 3.10 or later and NiceGUI 3.19 or 4.</p>
+    <p class="small">Needs Python 3.11 or later and NiceGUI 3.19 or 4.</p>
   </div>
 <pre class="code"><span class="k">from</span> nicegui <span class="k">import</span> ui
 <span class="k">import</span> glimpse
@@ -329,7 +329,7 @@ glimpse.attach(<span class="hl">engine=my_engine</span>)</pre>
     <div>
       <h3>Tested</h3>
       <ul>
-        <li>Over 200 tests on Python 3.10, 3.12 and 3.14, plus 15 in a real browser, in CI</li>
+        <li>Over 200 tests on Python 3.11, 3.12 and 3.14, plus 15 in a real browser, in CI</li>
         <li>Grid filters, chart zoom, Shadow DOM isolation and blocked exfiltration, in a real browser</li>
         <li>Real requests against Claude’s token counter, all within budget</li>
         <li>Claude Opus 5.5 got 30 of 30 reference questions right, including 4 answered from another tab, in one run on one dashboard with a simple scorer, so read it as an early sign and not a benchmark</li>
