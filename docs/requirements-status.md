@@ -68,6 +68,22 @@ Claude Opus 5.5 has been run live on Anthropic's API, and Gemini on Vertex AI ha
 | ENG-7 | SHOULD | Done | `test_events.py` maps every event onto `ag-ui-protocol` |
 | ENG-8 | MAY | Not done | |
 
+## Page actions
+
+Added after the SRS, from the design in [#22](https://github.com/axnsantana/glimpse-ai/issues/22). Tests are in `test_actions.py` unless named otherwise.
+
+| ID | Priority | Status | Evidence or gap |
+|---|---|---|---|
+| ACT-1 | MUST | Done | Off unless `actions=` is passed, and the prompt keeps saying the page is read-only: `test_the_prompt_says_the_page_is_read_only_unless_there_are_actions`. Schemas from type hints, checked at setup: `test_schema_comes_from_type_hints_and_docstring`, `test_unsupported_types_fail_at_setup_not_on_a_question` |
+| ACT-2 | MUST | Done | View actions run at once and are recorded: `test_a_view_action_runs_without_asking_and_is_recorded`, `test_actions_view_runs_at_once_and_the_approval_card_runs_only_what_was_allowed` (e2e) |
+| ACT-3 | MUST | Done | Approval owned by the server, with frozen arguments, a random id, a timeout and deny on stop: `test_an_action_that_needs_approval_waits_and_runs_the_approved_arguments`, `test_only_the_open_card_can_be_answered`, `test_no_answer_in_time_counts_as_no`, `test_stopping_the_answer_while_a_card_is_open_runs_nothing`, `test_waiting_for_approval_does_not_count_as_engine_silence` |
+| ACT-4 | MUST | Done | Availability, the cap per answer, argument checks and safe failures: `test_an_action_that_becomes_unavailable_while_the_card_is_open_does_not_run`, `test_actions_per_answer_are_capped`, `test_bad_arguments_never_reach_the_function`, `test_a_failing_action_tells_the_model_without_internals` |
+| ACT-5 | SHOULD | Done | The page is read again after an action, and history, the inspector and `on_action` record it: `test_the_read_tools_see_the_page_after_an_action`, `test_history_records_what_was_done_even_without_an_answer` |
+| ACT-6 | MUST | Done | The direct, ADK and custom engines go through the same approval step: `test_the_direct_engine_runs_actions_through_the_gate`, `test_actions_reach_your_agent_and_keep_their_approval_step` (test_adk.py), example 12. The council only reads in this version: `test_the_council_only_reads` |
+| ACT-7 | SHOULD | Not done | Built-in view actions for grids, charts and sections, with Undo. Planned next |
+
+Not yet measured: how often a real model acts when it should, and stays still when the user only asks a question. That needs action tasks in the reference set and a live run.
+
 ## Security and privacy
 
 | ID | Priority | Status | Evidence or gap |

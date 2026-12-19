@@ -10,6 +10,7 @@ from typing import Any
 from nicegui import app, ui
 from nicegui.client import Client
 
+from ...actions import Action, ActionRecord
 from ...builder import check_budget
 from ...config import GlimpseConfig, Pricing
 from ...engines import resolve_engine
@@ -53,6 +54,10 @@ def attach(
     open: bool = False,
     inspector: bool | str = True,
     skip_paths: Collection[str] = (),
+    actions: Collection[Action] = (),
+    max_actions_per_answer: int = 5,
+    approval_timeout: float = 300.0,
+    on_action: Callable[[ActionRecord], Any] | None = None,
 ) -> GlimpsePanel | None:
     """Add the assistant panel to this page, or to every page.
 
@@ -94,6 +99,11 @@ def attach(
     :param open: start with the panel open
     :param inspector: show "What the assistant saw". "full" also shows the system prompt and developer context
     :param skip_paths: glob patterns of pages to leave out when attached at module level
+    :param actions: functions decorated with @glimpse.action that the assistant may call to change the page.
+        None by default, which keeps the assistant read-only. See docs/actions.md
+    :param max_actions_per_answer: the most actions one answer may call
+    :param approval_timeout: seconds an approval card waits for the user. No answer counts as no
+    :param on_action: called with an ActionRecord after each action the assistant calls, for an audit log
     :return: the panel, or None when attached at module level
     """
     if isinstance(pricing, dict):
@@ -104,9 +114,13 @@ def attach(
         serializer=serializer, count_tokens=count_tokens, on_usage=on_usage, pricing=pricing,
         max_session_tokens=max_session_tokens, max_session_cost=max_session_cost,
         allowed_link_hosts=tuple(allowed_link_hosts), probe=probe, probe_timeout=probe_timeout,
-        request_timeout=request_timeout,
+        request_timeout=request_timeout, actions=tuple(actions), max_actions_per_answer=max_actions_per_answer,
+        approval_timeout=approval_timeout, on_action=on_action,
     )
     resolved = resolve_engine(engine, model=model, system_prompt=system_prompt, project=project, location=location)
+    if actions and type(resolved).__name__ == 'CouncilEngine':
+        log.warning('Glimpse: the council engine only reads in this version, so the actions passed to attach() '
+                    'are not offered to it.')
     overhead = getattr(resolved, 'overhead_text', None)
     if overhead is not None:
         check_budget(budget, overhead(PageContext()), count_tokens, getattr(resolved, 'reserved_tokens', 0))

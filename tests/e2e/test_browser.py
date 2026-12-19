@@ -449,3 +449,37 @@ def test_panel_survives_a_brief_connection_drop(page, serve):
     page.wait_for_timeout(1500)
     assert page.locator('[data-glimpse=panel]').count() == 1
     assert '230' in ask(page, 'Which month has the highest revenue?')
+
+
+def test_actions_view_runs_at_once_and_the_approval_card_runs_only_what_was_allowed(page, serve):
+    page.goto(serve('12'))
+    panel = page.locator('[data-glimpse=panel]')
+    panel.locator('.panel').wait_for()
+    assert 'Now showing 20 orders' in ask(page, 'Show only EMEA')
+    assert 'EMEA' in page.locator('.q-select').inner_text()
+    assert page.locator('.text-h6').inner_text().startswith('20 orders')
+    assert panel.locator('.turn').last.locator('.action.done').inner_text().startswith('Done: Show region')
+
+    box = panel.locator('textarea')
+    box.fill('Flag SO-1003 for review')
+    box.press('Enter')
+    card = panel.locator('.approval')
+    card.wait_for()
+    assert 'Flag an order for review' in card.inner_text() and 'SO-1003' in card.inner_text()
+    page.screenshot(path=SHOTS / 'action-approval.png')
+    card.get_by_role('button', name='Allow', exact=True).click()
+    wait_until_idle(page)
+    assert panel.locator('.approval').count() == 0
+    assert 'SO-1003 is flagged.' in panel.locator('.turn').last.inner_text()
+    page.get_by_role('gridcell', name='Asked in the panel').wait_for()
+
+    page.get_by_text('Allow emailing reports').click()
+    box.fill('Email the report to ana@example.com')
+    box.press('Enter')
+    card.wait_for()
+    assert 'consequential' in card.get_attribute('class')
+    card.get_by_role('button', name="Don't allow").click()
+    wait_until_idle(page)
+    assert 'Declined: Email the report' in panel.locator('.turn').last.inner_text()
+    assert page.get_by_text('Pretending to email').count() == 0
+    assert not page.errors

@@ -6,6 +6,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any
 
+from .actions import Action, ActionRecord
 from .events import Usage
 from .serialize import Serializer, text_serializer
 from .tokens import estimate_tokens
@@ -44,10 +45,25 @@ class GlimpseConfig:
     probe_timeout: float = 1.0
     request_timeout: float = 300.0
     heartbeat: float = 5.0
+    actions: tuple[Action, ...] = ()
+    max_actions_per_answer: int = 5
+    approval_timeout: float = 300.0
+    """Seconds an approval card waits for the user. No answer counts as no."""
+    on_action: Callable[[ActionRecord], Any] | None = None
 
     def __post_init__(self) -> None:
         if self.budget < MIN_BUDGET:
             raise ValueError(f'budget must be at least {MIN_BUDGET} tokens, got {self.budget}.')
         if self.visibility not in VISIBILITY_POLICIES:
             raise ValueError(f'visibility must be one of {VISIBILITY_POLICIES}, got {self.visibility!r}.')
+        names = [getattr(action, 'name', None) for action in self.actions]
+        if not all(isinstance(action, Action) for action in self.actions):
+            raise TypeError('actions= takes functions decorated with @glimpse.action.')
+        from .tools import READ_TOOL_NAMES
+
+        clashes = sorted({name for name in names if names.count(name) > 1 or name in READ_TOOL_NAMES})
+        if clashes:
+            raise ValueError(f'Action names must be unique and differ from the read tools: {", ".join(clashes)}.')
+        if self.max_actions_per_answer < 1:
+            raise ValueError('max_actions_per_answer must be at least 1.')
 

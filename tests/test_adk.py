@@ -300,3 +300,35 @@ async def test_page_text_stays_out_of_adk_traces_by_default(monkeypatch):
     for span in spans:
         recorded = [*(span.attributes or {}).values(), *(event.attributes for event in span.events)]
         assert 'CANARY' not in str(recorded), f'page data reached the {span.name!r} span'
+
+
+async def test_actions_reach_your_agent_and_keep_their_approval_step():
+    calls = []
+
+    @glimpse.action(label='Flag an order')
+    def flag(order_id: str) -> str:
+        """Flag one order for review."""
+        calls.append(order_id)
+        return 'Flagged.'
+
+    model = scripted(call_reply('flag', {'order_id': 'SO-7'}), text_reply('SO-7 is flagged.'))
+
+    async def capture():
+        return table_page()
+
+    session = ChatSession(as_engine(AdkEngine(LlmAgent(name='analyst', model=model))),
+                          GlimpseConfig(actions=(flag,)), capture, lambda turn: None)
+    task = session.ask('Flag SO-7')
+    for _ in range(500):
+        if session.turns and session.turns[-1].approval:
+            break
+        await asyncio.sleep(0.01)
+    assert calls == [], 'nothing runs before the user allows it'
+    request = model.requests[0]
+    assert 'flag' in declared_tools(request)
+    assert 'cannot change it' not in system_text(request) and 'only when the user asks' in system_text(request)
+    session.resolve_approval(session.turns[-1].approval['id'], True)
+    await asyncio.wait_for(task, 20)
+    turn = session.turns[-1]
+    assert turn.status == 'done', turn.error
+    assert calls == ['SO-7'] and turn.actions[0].confirmed

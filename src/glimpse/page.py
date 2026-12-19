@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -166,6 +166,8 @@ class PageContext:
     rendered: str = ''
     """The page as text, already fitted to the budget. Filled in before the engine runs."""
     report: ContextReport = field(default_factory=ContextReport)
+    actions: list[Tool] = field(default_factory=list, repr=False, compare=False)
+    """Actions the assistant may call on this page, if the developer declared any (ACT-1)."""
 
     def element(self, element_id: str) -> ElementSnapshot | None:
         for element in self.elements:
@@ -189,7 +191,11 @@ class PageContext:
 
     @property
     def tools(self) -> list[Tool]:
-        """Read-only tools that fetch more of this snapshot on demand."""
+        """Read-only tools that fetch more of this snapshot on demand, then any actions."""
         from .tools import page_tools
 
-        return page_tools(self)
+        return [*page_tools(self), *self.actions]
+
+    def read_only(self) -> PageContext:
+        """The same snapshot without actions, for an engine that must only read, such as the council."""
+        return replace(self, actions=[])

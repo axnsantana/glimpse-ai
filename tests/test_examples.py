@@ -422,3 +422,50 @@ async def test_11_your_adk_agent_keeps_its_own_tool(open_example):
         assert isinstance(engine, glimpse.AdkEngine)
         assert engine.agent.name == 'sales_analyst'
         assert [tool.__name__ for tool in engine.agent.tools] == ['eur_to_usd']
+
+
+# 12: page actions, through the demo engine that stands in for a model without a key.
+
+
+async def test_12_view_action_runs_at_once_and_others_wait_for_the_user(open_example):
+    from nicegui import ElementFilter, ui
+
+    async with open_example('12') as user:
+        await user.open('/')
+        panel = panel_of(user)
+        with user:
+            region = next(iter(ElementFilter(kind=ui.select)))
+            switch = next(iter(ElementFilter(kind=ui.switch)))
+
+        turn = await ask(panel, 'Show only EMEA')
+        assert region.value == 'EMEA' and turn.text.startswith('Now showing 20 orders')
+        assert [(r.name, r.status, r.confirmed) for r in turn.actions] == [('show_region', 'done', False)]
+
+        task = panel.ask('Flag SO-1003 for review')
+        await _until(lambda: panel.session.turns[-1].approval)
+        assert panel.session.turns[-1].approval['label'] == 'Flag an order for review'
+        panel.session.resolve_approval(panel.session.turns[-1].approval['id'], True)
+        await task
+        turn = panel.session.turns[-1]
+        assert turn.text == 'SO-1003 is flagged.' and turn.actions[0].confirmed
+        await user.should_see('Flag an order for review: done (approved by the user)')
+
+        turn = await ask(panel, 'Email the report to ana@example.com')
+        assert 'turned off' in turn.text and not turn.actions
+
+        switch.set_value(True)
+        task = panel.ask('Email the report to ana@example.com')
+        await _until(lambda: panel.session.turns[-1].approval)
+        assert panel.session.turns[-1].approval['level'] == 'consequential'
+        panel.session.resolve_approval(panel.session.turns[-1].approval['id'], False)
+        await task
+        turn = panel.session.turns[-1]
+        assert 'declined' in turn.text and turn.actions[0].status == 'declined'
+
+
+async def _until(condition) -> None:
+    async def poll() -> None:
+        while not condition():  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+
+    await asyncio.wait_for(poll(), 5)

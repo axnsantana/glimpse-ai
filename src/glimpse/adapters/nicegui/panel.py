@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from nicegui.client import Client
@@ -38,18 +39,26 @@ class GlimpsePanel(Element, component='panel.js'):
             'banner': str(getattr(engine, 'banner', '') or ''),
         }
         self.inspector = inspector
-        self.session = ChatSession(engine, config, lambda: capture_page(client, self.session.config), self._send_turn)
+        self.session = ChatSession(engine, config, lambda: capture_page(client, self.session.config), self._send_turn,
+                                   run_in_page=self._run_in_page)
         self.on('glimpse_send', lambda event: self.ask(str(event.args.get('text', ''))))
         self.on('glimpse_cancel', lambda _: self.session.cancel())
         self.on('glimpse_clear', lambda _: self._clear())
         self.on('glimpse_inspect', lambda event: self._inspect(event.args.get('id')))
         self.on('glimpse_reveal', lambda event: self.reveal(event.args.get('turn'), event.args.get('id')))
+        self.on('glimpse_approve', lambda event: self.session.resolve_approval(event.args.get('id'),
+                                                                              event.args.get('approved')))
         # The stream stops when the client is gone for good, not on a brief reconnect (NFR-2).
         client.on_delete(self.session.cancel)
 
     def ask(self, question: str) -> Any:
         """Ask a question, as if the user had typed it. Returns the task answering it."""
         return self.session.ask(question)
+
+    async def _run_in_page(self, call: Callable[[], Awaitable[Any]]) -> Any:
+        """Run an action inside this page's layout, so that elements it creates, such as a notification, land here."""
+        with self.client.layout:
+            return await call()
 
     def reveal(self, turn_id: Any, element_id: Any) -> None:
         """Bring a source the user clicked on screen, for example by opening its tab. The browser then scrolls to it."""

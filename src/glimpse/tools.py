@@ -1,11 +1,14 @@
 """Read-only tools over one snapshot, so the model can fetch detail on demand (CTX-2).
 
 They only read the snapshot built for this request. Anything the capture left out is
-out of reach, and the tools have no way to change the page.
+out of reach, and these tools have no way to change the page. Tools that act on the page
+come from actions the developer declared (see actions.py), and carry a level other than "read".
 """
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,6 +20,8 @@ from .summarize import as_number, column_stats, summarize_series
 MAX_ROWS = 200
 MAX_POINTS = 500
 
+
+READ_TOOL_NAMES = ('get_rows', 'aggregate_rows', 'get_series', 'get_element')
 
 FILTER_OPS = ('equals', 'contains', 'gt', 'gte', 'lt', 'lte')
 
@@ -30,10 +35,25 @@ class Tool:
     name: str
     description: str
     parameters: dict[str, Any]
-    function: Callable[[dict[str, Any]], str]
+    function: Callable[[dict[str, Any]], Any]
+    level: str = 'read'
+    """"read" for tools over the snapshot. "view", "change" or "consequential" for actions on the page."""
 
-    def __call__(self, arguments: dict[str, Any]) -> str:
+    def __call__(self, arguments: dict[str, Any]) -> Any:
         return self.function(self.validate(arguments))
+
+    async def run(self, arguments: Any) -> str:
+        """Run the tool as an engine should. Read tools go to a worker thread, as tables can be large.
+
+        Actions run on the event loop, because they change the user interface, and they ask the
+        user first when their level requires it.
+        """
+        if self.level == 'read':
+            return await asyncio.to_thread(self, arguments)
+        result = self(arguments)
+        if inspect.isawaitable(result):
+            result = await result
+        return result
 
     def validate(self, arguments: Any) -> dict[str, Any]:
         """Check arguments against the schema. Models can send truncated or mistyped input."""
@@ -49,19 +69,27 @@ class Tool:
                 raise ToolInputError(f'Unknown argument: {name}')
             if value is None:
                 continue
-            expected = properties[name].get('type')
-            valid = {
-                'string': isinstance(value, str),
-                'integer': isinstance(value, int) and not isinstance(value, bool),
-                'boolean': isinstance(value, bool),
-                'array': isinstance(value, list),
-            }.get(expected, True)
-            if not valid:
-                raise ToolInputError(f'Argument {name} must be of type {expected}.')
-            if 'enum' in properties[name] and value not in properties[name]['enum']:
-                raise ToolInputError(f'Argument {name} must be one of {properties[name]["enum"]}.')
+            _check_value(name, value, properties[name])
             cleaned[name] = value
         return cleaned
+
+
+def _check_value(name: str, value: Any, schema: dict[str, Any]) -> None:
+    expected = schema.get('type')
+    valid = {
+        'string': isinstance(value, str),
+        'integer': isinstance(value, int) and not isinstance(value, bool),
+        'number': isinstance(value, (int, float)) and not isinstance(value, bool),
+        'boolean': isinstance(value, bool),
+        'array': isinstance(value, list),
+    }.get(expected, True) if isinstance(expected, str) else True
+    if not valid:
+        raise ToolInputError(f'Argument {name} must be of type {expected}.')
+    if 'enum' in schema and value not in schema['enum']:
+        raise ToolInputError(f'Argument {name} must be one of {schema["enum"]}.')
+    if expected == 'array' and isinstance(schema.get('items'), dict) and 'properties' not in schema['items']:
+        for item in value:
+            _check_value(name, item, schema['items'])
 
 
 def page_tools(page: PageContext) -> list[Tool]:
