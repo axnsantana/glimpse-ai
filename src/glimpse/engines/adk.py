@@ -24,6 +24,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
 from typing import Any
 
+from .. import telemetry
 from ..engine import EngineError, Message
 from ..events import EngineEvent, StepStarted, TextMessageContent, ToolCallEnd, ToolCallResult, ToolCallStart, Usage, usage_event
 from ..page import PageContext
@@ -195,7 +196,7 @@ class AdkEngine:
         mapper = _EventMapper(self.answer_from, self.model or getattr(agent, 'name', 'adk'))
         try:
             stream = runner.run_async(user_id=USER_ID, session_id=session.id, new_message=question,
-                                      run_config=RunConfig(streaming_mode=StreamingMode.SSE))
+                                      run_config=RunConfig(streaming_mode=StreamingMode.SSE, **_telemetry_options()))
             async with aclosing(stream) as events:
                 async for event in events:
                     for item in mapper.map(event):
@@ -253,9 +254,37 @@ def _adk_tool(tool: Tool, budget: _ToolBudget) -> Any:
                 content, error = await asyncio.to_thread(tool, args), False
             except ToolInputError as problem:
                 content, error = str(problem), True
-            return {'error' if error else 'result': tool_result_block(budget.fit(content))}
+            fitted = budget.fit(content)
+            if telemetry.current() is not None:
+                _note_tool(args, truncated=fitted != content)
+            return {'error' if error else 'result': tool_result_block(fitted)}
 
     return PageTool(name=tool.name, description=tool.description)
+
+
+def _telemetry_options() -> dict[str, Any]:
+    """With Glimpse telemetry on, ADK's own spans record content only as far as telemetry= allows."""
+    trace = telemetry.current()
+    if trace is None:
+        return {}
+    from google.adk.telemetry import ContentCapturingMode, TelemetryConfig
+
+    mode = ContentCapturingMode.NO_CONTENT if trace.content == 'none' else ContentCapturingMode.SPAN_ONLY
+    return {'telemetry': TelemetryConfig(capture_message_content=mode)}
+
+
+def _note_tool(args: Any, *, truncated: bool) -> None:
+    """Add what Glimpse knows to the execute_tool span ADK opened for this call."""
+    try:
+        from opentelemetry import trace
+
+        span = trace.get_current_span()
+        span.set_attribute('glimpse.tool.truncated', truncated)
+        element_id = args.get('element_id') if isinstance(args, dict) else None
+        if isinstance(element_id, str) and element_id:
+            span.set_attribute('glimpse.tool.element_id', element_id)
+    except Exception:
+        log.exception('Glimpse telemetry failed')
 
 
 class _EventMapper:

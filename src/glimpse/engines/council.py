@@ -23,7 +23,9 @@ import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
 from dataclasses import dataclass, field
+from typing import Any
 
+from .. import telemetry
 from ..engine import Message
 from ..events import USAGE_EVENT, Custom, EngineEvent, StepStarted, TextMessageContent, Usage, usage_event
 from ..page import PageContext
@@ -127,18 +129,19 @@ class CouncilEngine:
         actor_sent = [*history, Message('user', user_turn(page, question))]
 
         draft = _Said('')
-        async for item in self._role(self.actor, actor_sent, page, DRAFTING, totals):
+        async for item in self._role(self.actor, actor_sent, page, DRAFTING, totals, 'actor'):
             if isinstance(item, _Said):
                 draft = item
             else:
                 yield item
         final = draft
+        outcome = 'approved' if draft.text.strip() else 'no_draft'
 
         # An empty draft means the actor declined or was cut off, and its notice says so.
         for round_number in range(1, self.max_rounds + 1 if draft.text.strip() else 1):
             review = _Said('')
             critic_sent = [*history, Message('user', critic_turn(page, question, _shorten(draft.text)))]
-            async for item in self._role(self.critic, critic_sent, page, REVIEWING, totals):
+            async for item in self._role(self.critic, critic_sent, page, REVIEWING, totals, 'critic'):
                 if isinstance(item, _Said):
                     review = item
                 else:
@@ -153,25 +156,31 @@ class CouncilEngine:
             if round_number == self.max_rounds:
                 settled = _Said('')
                 mediator_sent = [*history, Message('user', mediator_turn(page, question, _shorten(draft.text), critique))]
-                async for item in self._role(self.mediator, mediator_sent, page, SETTLING, totals, stream=True):
+                async for item in self._role(self.mediator, mediator_sent, page, SETTLING, totals, 'mediator',
+                                             stream=True):
                     if isinstance(item, _Said):
                         settled = item
                     else:
                         yield item
                 if settled.text.strip():
                     final = settled
+                outcome = 'mediated'
                 break
 
             revised = _Said('')
             revision_sent = [*actor_sent, Message('assistant', _shorten(draft.text)), Message('user', revision_turn(critique))]
-            async for item in self._role(self.actor, revision_sent, page, REVISING, totals):
+            async for item in self._role(self.actor, revision_sent, page, REVISING, totals, 'actor'):
                 if isinstance(item, _Said):
                     revised = item
                 else:
                     yield item
             if revised.text.strip():
                 draft = final = revised
+                outcome = 'revised'
 
+        trace = telemetry.current()
+        if trace is not None:
+            trace.set_root('glimpse.council.outcome', outcome)
         if final.text and not final.streamed:
             yield TextMessageContent(final.text)
         for notice in final.notices:
@@ -180,12 +189,35 @@ class CouncilEngine:
                                 model=self.model or ''))
 
     async def _role(self, role: DirectEngine, sent: list[Message], page: PageContext, step: str, totals: _Totals,
-                    *, stream: bool = False) -> AsyncIterator[EngineEvent | _Said]:
+                    name: str, *, stream: bool = False) -> AsyncIterator[EngineEvent | _Said]:
         """Run one role, pass on its progress and tool events, and end with what it said."""
         yield StepStarted(step)
         parts: list[str] = []
         notices: list[str] = []
-        async with aclosing(role.run(role.system_for(page), sent, page)) as events:
+        trace = telemetry.current()
+        span = trace.role_span(name, role.model or '') if trace is not None else None
+        error_type = 'cancelled'
+        try:
+            async with aclosing(self._role_events(role, sent, page, step, totals, parts, notices, stream, span)) as items:
+                async for item in items:
+                    yield item
+            error_type = ''
+        except Exception as error:
+            error_type = type(error).__qualname__
+            raise
+        finally:
+            if trace is not None:
+                text = ''.join(parts)
+                if name == 'critic' and not error_type:
+                    verdict = ('approve' if parse_verdict(text) else 'revise') if text.strip() else 'none'
+                    span.set_attribute('glimpse.council.verdict', verdict)
+                trace.end(span, error_type)
+        yield _Said(''.join(parts), notices, streamed=stream and bool(parts))
+
+    async def _role_events(self, role: DirectEngine, sent: list[Message], page: PageContext, step: str,
+                           totals: _Totals, parts: list[str], notices: list[str], stream: bool,
+                           span: Any) -> AsyncIterator[EngineEvent]:
+        async with aclosing(role.run(role.system_for(page), sent, page, trace_parent=span)) as events:
             async for event in events:
                 if isinstance(event, TextMessageContent):
                     parts.append(event.delta)
@@ -199,7 +231,6 @@ class CouncilEngine:
                     notices.append(str(event.value))
                 else:
                     yield event
-        yield _Said(''.join(parts), notices, streamed=stream and bool(parts))
 
 
 def _shorten(text: str) -> str:

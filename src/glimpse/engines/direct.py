@@ -10,12 +10,24 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from .. import telemetry
 from ..engine import EngineError, Message
-from ..events import Custom, EngineEvent, StepStarted, ToolCallEnd, ToolCallResult, ToolCallStart, Usage, usage_event
+from ..events import (
+    Custom,
+    EngineEvent,
+    StepStarted,
+    TextMessageContent,
+    ToolCallEnd,
+    ToolCallResult,
+    ToolCallStart,
+    Usage,
+    usage_event,
+)
 from ..page import PageContext
 from ..prompt import DEFAULT_SYSTEM_PROMPT, tool_result_block, user_turn
 from ..tokens import estimate_tokens, truncate_to_tokens
@@ -212,13 +224,18 @@ class DirectEngine:
         async for event in self.run(self.system_for(page), sent, page):
             yield event
 
-    async def run(self, system: str, sent: list[Message], page: PageContext) -> AsyncIterator[EngineEvent]:
-        """Answer messages that are already shaped, with the page's tools. The council engine uses this for each role."""
+    async def run(self, system: str, sent: list[Message], page: PageContext, *,
+                  trace_parent: Any = None) -> AsyncIterator[EngineEvent]:
+        """Answer messages that are already shaped, with the page's tools. The council engine uses this for each role.
+
+        :param trace_parent: the telemetry span to nest model and tool spans under. Default: the question's root span
+        """
         # One engine serves every session, so each answer gets its own client and closes it.
         provider = self._provider or self._make_provider()
         try:
             async for event in tool_loop(provider, system, sent, page, max_tool_rounds=self.max_tool_rounds,
-                                         model=self.model or ''):
+                                         model=self.model or '', trace_parent=trace_parent,
+                                         max_output_tokens=self.max_output_tokens, effort=self.effort):
                 yield event
         finally:
             if self._provider is None:
@@ -226,22 +243,47 @@ class DirectEngine:
 
 
 async def tool_loop(provider: Provider, system: str, sent: list[Message], page: PageContext, *,
-                    max_tool_rounds: int, model: str) -> AsyncIterator[EngineEvent]:
+                    max_tool_rounds: int, model: str, trace_parent: Any = None, max_output_tokens: int = 0,
+                    effort: str = '') -> AsyncIterator[EngineEvent]:
     """Call the model, run the tools it asks for, and repeat, within the round limit and the budget."""
     tools = page.tools
     by_name = {tool.name: tool for tool in tools}
     conversation = provider.conversation(system, sent, tools)
+    trace = telemetry.current()
 
     remaining = page.report.remaining or 0
     input_tokens = output_tokens = 0
     for round_number in range(max_tool_rounds + 1):
         use_tools = round_number < max_tool_rounds and remaining > MIN_TOKENS_FOR_TOOLS
         result = RoundResult()
-        async for event in conversation.next_round(use_tools=use_tools):
-            if isinstance(event, RoundResult):
-                result = event
-            else:
-                yield event
+        if trace is None:
+            async for event in conversation.next_round(use_tools=use_tools):
+                if isinstance(event, RoundResult):
+                    result = event
+                else:
+                    yield event
+        else:
+            call = trace.model_span(model, parent=trace_parent, max_tokens=max_output_tokens, effort=effort)
+            first_chunk: float | None = None
+            text: list[str] = []
+            error_type = 'cancelled'
+            try:
+                async for event in conversation.next_round(use_tools=use_tools):
+                    if isinstance(event, RoundResult):
+                        result = event
+                        continue
+                    if isinstance(event, TextMessageContent | str):
+                        first_chunk = first_chunk or time.monotonic()
+                        text.append(event if isinstance(event, str) else event.delta)
+                    yield event
+                error_type = ''
+            except Exception as error:
+                error_type = type(error).__qualname__
+                raise
+            finally:
+                trace.model_done(call, input_tokens=result.input_tokens, output_tokens=result.output_tokens,
+                                 stop_reason=result.stop_reason, first_chunk=first_chunk, text=''.join(text),
+                                 error_type=error_type)
         input_tokens += result.input_tokens
         output_tokens += result.output_tokens
         if result.notice:
@@ -253,9 +295,19 @@ async def tool_loop(provider: Provider, system: str, sent: list[Message], page: 
         outcomes: list[tuple[str, str, bool]] = []
         for call in result.tool_calls:
             yield ToolCallStart(call.id, call.name)
-            content, is_error = await run_tool(by_name, call)
+            if trace is None:
+                content, is_error = await run_tool(by_name, call)
+            else:
+                tool = by_name.get(call.name)
+                span = trace.tool_span(call.name, call.id, tool.description if tool else '', parent=trace_parent)
+                with trace.active(span):
+                    content, is_error = await run_tool(by_name, call)
+            untruncated = content
             content = truncate_to_tokens(content, min(MAX_TOOL_RESULT_TOKENS, max(remaining, 0)), estimate_tokens,
                                          '\n[result truncated to fit the budget]')
+            if trace is not None:
+                trace.tool_done(span, arguments=call.arguments, result=content, is_error=is_error,
+                                truncated=content != untruncated)
             remaining -= estimate_tokens(content)
             outcomes.append((call.id, tool_result_block(content), is_error))
             yield ToolCallEnd(call.id)

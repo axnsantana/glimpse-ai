@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **OpenTelemetry traces and metrics.** `attach(telemetry=True)`, or `GLIMPSE_TELEMETRY=1`, traces each question: the page capture, the budget fit, every model call and tool call, the council's roles, and your ADK agent's own spans in the same trace. Names follow the OpenTelemetry GenAI semantic conventions, and metrics cover durations, tokens, cost and session limits. Spans hold no page text, questions, prompts or answers unless you pass `glimpse.Telemetry(content="redacted")` or `"full"`. Install with `pip install "glimpse-ai[otel]"` and configure your own provider. See `docs/observability.md` and example 13.
 - **Python 3.11 or later is required.** Python 3.10 is no longer supported. On 3.10, pip keeps installing Glimpse 0.3. With 3.11 as the floor, the `vertex`, `gemini` and `adk` extras install everything on every supported version, and NiceGUI 4 is always available.
 
 ## 0.3.0 (2026-11-22)

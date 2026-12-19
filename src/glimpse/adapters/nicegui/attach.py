@@ -16,6 +16,7 @@ from ...engines import resolve_engine
 from ...events import Usage
 from ...page import PageContext
 from ...serialize import Serializer, text_serializer
+from ...telemetry import resolve_telemetry
 from ...tokens import estimate_tokens
 from . import _compat
 from .panel import GlimpsePanel
@@ -46,6 +47,7 @@ def attach(
     probe: bool = True,
     probe_timeout: float = 1.0,
     request_timeout: float = 300.0,
+    telemetry: Any = None,
     title: str = 'Assistant',
     suggestions: Collection[str] = (),
     width: int = 400,
@@ -87,6 +89,9 @@ def attach(
     :param probe: read browser-only state such as grid filters and chart zoom
     :param probe_timeout: seconds to wait for the browser
     :param request_timeout: seconds of silence before an answer is given up on
+    :param telemetry: True traces each question with OpenTelemetry, recording no page text, prompts or answers.
+        Pass glimpse.Telemetry(content="redacted") to record what the model saw. Default: GLIMPSE_TELEMETRY.
+        Needs pip install "glimpse-ai[otel]", and a TracerProvider that your app configures
     :param title: panel title
     :param suggestions: starter questions for an empty conversation
     :param width: panel width in pixels
@@ -104,7 +109,7 @@ def attach(
         serializer=serializer, count_tokens=count_tokens, on_usage=on_usage, pricing=pricing,
         max_session_tokens=max_session_tokens, max_session_cost=max_session_cost,
         allowed_link_hosts=tuple(allowed_link_hosts), probe=probe, probe_timeout=probe_timeout,
-        request_timeout=request_timeout,
+        request_timeout=request_timeout, telemetry=resolve_telemetry(telemetry),
     )
     resolved = resolve_engine(engine, model=model, system_prompt=system_prompt, project=project, location=location)
     overhead = getattr(resolved, 'overhead_text', None)

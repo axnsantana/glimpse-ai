@@ -44,6 +44,8 @@ class GlimpseConfig:
     probe_timeout: float = 1.0
     request_timeout: float = 300.0
     heartbeat: float = 5.0
+    telemetry: Any = None
+    """A resolved glimpse.Telemetry, or None when telemetry is off."""
 
     def __post_init__(self) -> None:
         if self.budget < MIN_BUDGET:

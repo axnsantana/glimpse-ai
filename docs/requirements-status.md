@@ -82,6 +82,7 @@ Claude Opus 5.5 has been run live on Anthropic's API, and Gemini on Vertex AI ha
 | SEC-8 | MUST | Done | Calls run on the server, and the browser gets sanitized blocks only |
 | SEC-9 | MUST | Done | No `ui.markdown` for output. Minimum NiceGUI 3.19.0, checked against all 24 published advisories |
 | SEC-10 | MUST | Done | No Glimpse service exists |
+| OBS-1 | SHOULD | Done | Opt-in OpenTelemetry, [observability.md](observability.md). `test_telemetry.py`, including `test_by_default_no_text_from_the_page_the_user_or_the_model_is_recorded`, and example 13 |
 
 ## Non-functional
 

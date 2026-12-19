@@ -27,7 +27,7 @@ Users get a side panel where they can ask about what is on their screen. The ass
 pip install "glimpse-ai[anthropic]"
 ```
 
-Pick the extra for your model: `anthropic`, `vertex` for Google Cloud Vertex AI, `gemini`, `openai` for OpenAI and local models, and `adk` for Google ADK agents. The package is `glimpse-ai`, and you import it as `glimpse`. Python 3.11 or later and NiceGUI 3.19 or 4 are required.
+Pick the extra for your model: `anthropic`, `vertex` for Google Cloud Vertex AI, `gemini`, `openai` for OpenAI and local models, and `adk` for Google ADK agents, and `otel` for OpenTelemetry tracing. The package is `glimpse-ai`, and you import it as `glimpse`. Python 3.11 or later and NiceGUI 3.19 or 4 are required.
 
 ## Try it
 
@@ -58,6 +58,7 @@ Each one is a small runnable app, and each one runs in the test suite as it ship
 | 09 | [Developer context](https://github.com/axnsantana/glimpse-ai/blob/main/examples/09_developer_context.py) | Adding what the screen cannot show |
 | 10 | [Two users](https://github.com/axnsantana/glimpse-ai/blob/main/examples/10_two_users.py) | Sessions that never see each other |
 | 11 | [Cloud and agents](https://github.com/axnsantana/glimpse-ai/blob/main/examples/11_cloud_and_agents.py) | Vertex AI with a project and region, the council engine, and your own ADK agent |
+| 13 | [Observability](https://github.com/axnsantana/glimpse-ai/blob/main/examples/13_observability.py) | One OpenTelemetry trace per question, with no page text in it by default |
 
 ## What makes it different
 
@@ -88,6 +89,7 @@ Everything runs in your NiceGUI process. Read [Data flow](https://github.com/axn
 - [Choosing a model](https://github.com/axnsantana/glimpse-ai/blob/main/docs/models.md)
 - [Engines: direct, council, ADK and your own](https://github.com/axnsantana/glimpse-ai/blob/main/docs/engines.md)
 - [Data flow](https://github.com/axnsantana/glimpse-ai/blob/main/docs/data-flow.md)
+- [Observability](https://github.com/axnsantana/glimpse-ai/blob/main/docs/observability.md): OpenTelemetry traces and metrics
 - [Visibility policy](https://github.com/axnsantana/glimpse-ai/blob/main/docs/visibility-policy.md): what counts as "seen"
 - [Security and privacy](https://github.com/axnsantana/glimpse-ai/blob/main/docs/security.md)
 - [Known limits](https://github.com/axnsantana/glimpse-ai/blob/main/docs/known-limits.md)

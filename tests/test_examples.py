@@ -422,3 +422,24 @@ async def test_11_your_adk_agent_keeps_its_own_tool(open_example):
         assert isinstance(engine, glimpse.AdkEngine)
         assert engine.agent.name == 'sales_analyst'
         assert [tool.__name__ for tool in engine.agent.tools] == ['eur_to_usd']
+
+
+# 13: observability with OpenTelemetry.
+
+
+async def test_13_each_question_is_traced_without_page_text(open_example):
+    import pytest
+
+    pytest.importorskip('opentelemetry.sdk.trace')
+    from nicegui import ElementFilter, ui
+
+    async with open_example('13') as user:
+        await user.open('/')
+        turn = await ask(panel_of(user), 'Which region has the most orders?')
+        assert turn.status == 'done'
+        await user.open('/traces')
+        with user:
+            table = next(iter(ElementFilter(kind=ui.table)))
+        names = [row['span'] for row in table.rows]
+        assert 'invoke_agent glimpse' in names and 'glimpse.capture' in names
+        assert 'Americas' not in str(table.rows), 'content="none" records no page text'
