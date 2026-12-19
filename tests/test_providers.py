@@ -137,7 +137,8 @@ async def test_anthropic_full_tool_round_trip(anthropic_env):
     ]
     turn, _session = await answer(DirectEngine('anthropic:claude-opus-5-5'))
     assert turn.status == 'done', turn.error
-    assert turn.text == 'Checking. The total is 30 [ref:table-1].'
+    assert turn.text == 'The total is 30 [ref:table-1].'
+    assert turn.before_tools == ['Checking.']
     assert turn.usage.input_tokens == 100 and turn.usage.output_tokens == 14
 
     first, second = fake.requests
@@ -350,7 +351,8 @@ async def test_claude_on_vertex_uses_the_project_region_and_no_api_key(provider,
     ]
     turn, _ = await answer(DirectEngine('vertex:claude-opus-5-5', project='my-project', location='us-east5'))
     assert turn.status == 'done', turn.error
-    assert turn.text == 'Checking. The total is 30 [ref:table-1].'
+    assert turn.text == 'The total is 30 [ref:table-1].'
+    assert turn.before_tools == ['Checking.']
     assert fake.paths[0] == '/projects/my-project/locations/us-east5/publishers/anthropic/models/claude-opus-5-5:streamRawPredict'
     assert fake.headers[0]['authorization'] == 'Bearer vertex-token'
     assert 'x-api-key' not in fake.headers[0]
@@ -425,7 +427,8 @@ async def test_gemini_with_an_api_key_round_trip(provider, monkeypatch):
     fake.responses = [(200, GEMINI_TOOL_STREAM), (200, GEMINI_TEXT_STREAM)]
     turn, _ = await answer(DirectEngine('gemini:gemini-flash-latest'))
     assert turn.status == 'done', turn.error
-    assert turn.text == 'Checking. The total is 30 [ref:table-1].'
+    assert turn.text == 'The total is 30 [ref:table-1].'
+    assert turn.before_tools == ['Checking.']
     assert turn.usage.input_tokens == 140 and turn.usage.output_tokens == 12
     assert 'models/gemini-flash-latest:streamGenerateContent' in fake.paths[0]
     assert fake.headers[0]['x-goog-api-key'] == 'gemini-key'

@@ -44,7 +44,7 @@ glimpse.describe(id_photo, screenshot=False)  # never captured
 | `ui.echart` | Its canvas |
 | `ui.plotly` | Its SVG and any WebGL layer |
 | `ui.scene` | Its WebGL canvas, rendered once more for the capture |
-| `ui.leaflet` | Its tiles, markers and vector layers |
+| `ui.leaflet` | Its tiles, markers and vector layers, and the text of its attribution, popups and tooltips |
 | `ui.image`, `ui.interactive_image`, `ui.video` | The picture, or the video's current frame |
 | `ui.mermaid`, `ui.highchart`, `ui.altair` and other components | Their canvases, pictures and SVG drawings |
 

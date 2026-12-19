@@ -44,6 +44,7 @@ GRAPHICS_ONLY = ('Only the graphics of this element are in the image: its canvas
                  'frame. HTML text, labels and controls inside it are left out.')
 
 _SCRIPT = r'''
+const LABELS = '.leaflet-control-attribution, .leaflet-popup-content, .leaflet-tooltip';
 const ROOT_ID = %(dom_id)s, LONGEST = %(longest)d, MASKS = %(masks)s, NODE_ID = %(node_id)d;
 const root = document.getElementById(ROOT_ID);
 if (!root) return {error: 'unmounted'};
@@ -163,6 +164,23 @@ for (const [node, rect, source] of sources) {
   } catch (error) { skipped += 1; }
 }
 context.globalAlpha = 1;
+// Labels that a map draws as HTML over its tiles, such as the attribution, popups and tooltips.
+for (const label of root.querySelectorAll(LABELS)) {
+  const text = (label.innerText || '').trim();
+  if (!text || masked(label) || !shown(label)) continue;
+  const rect = label.getBoundingClientRect(), style = getComputedStyle(label);
+  const fill = style.backgroundColor;
+  context.fillStyle = fill && fill !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(fill) ? fill : 'rgba(255, 255, 255, 0.8)';
+  context.fillRect(rect.left - box.left, rect.top - box.top, rect.width, rect.height);
+  const size = parseFloat(style.fontSize) || 12, lines = text.split(/\n+/);
+  const left = rect.left - box.left + (parseFloat(style.paddingLeft) || 0);
+  const top = rect.top - box.top + (parseFloat(style.paddingTop) || 0);
+  context.font = `${style.fontWeight} ${size}px ${style.fontFamily}`;
+  context.fillStyle = style.color;
+  context.textBaseline = 'top';
+  lines.forEach((line, index) => context.fillText(line.trim(), left, top + index * size * 1.25,
+                                                  Math.max(1, rect.right - box.left - left)));
+}
 context.fillStyle = 'rgb(128, 128, 128)';
 for (const mask of masks) {
   if (!root.contains(mask)) continue;

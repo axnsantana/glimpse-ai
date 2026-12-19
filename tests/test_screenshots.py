@@ -440,3 +440,30 @@ async def test_ids_of_kinds_with_spaces_can_be_cited(user):
     scene = next(element for element in page.elements if element.kind == '3d scene')
     assert ' ' not in scene.id
     assert render_safe(f'A cube [ref:{scene.id}].', known_ids={scene.id}).citations == [scene.id]
+
+
+async def test_text_written_before_a_tool_call_is_kept_out_of_the_answer():
+    from glimpse.events import ToolCallStart
+
+    async def engine(messages, page):
+        yield 'Let me look at map-1.'
+        yield ToolCallStart('t1', 'look_at')
+        yield 'Madrid is marked [ref:map-1].'
+
+    chat = session(engine)
+    await asyncio.wait_for(chat.ask('What does the map show?'), 5)
+    turn = chat.turns[-1]
+    assert turn.text == 'Madrid is marked [ref:map-1].'
+    assert turn.before_tools == ['Let me look at map-1.']
+
+
+async def test_text_before_a_tool_call_is_the_answer_when_nothing_follows():
+    from glimpse.events import ToolCallStart
+
+    async def engine(messages, page):
+        yield 'The map shows Madrid.'
+        yield ToolCallStart('t1', 'look_at')
+
+    chat = session(engine)
+    await asyncio.wait_for(chat.ask('What does the map show?'), 5)
+    assert chat.turns[-1].text == 'The map shows Madrid.'

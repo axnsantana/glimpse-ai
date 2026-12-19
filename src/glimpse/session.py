@@ -83,6 +83,9 @@ class Turn:
     """Undo functions for actions in this answer, by their index in actions."""
     images: list[dict[str, Any]] = field(default_factory=list, repr=False)
     """Images the assistant looked at in this answer, exactly as sent, for the inspector (CAP-8)."""
+    before_tools: list[str] = field(default_factory=list)
+    """Text the model wrote before it called a tool, such as "Let me look at chart-13." It is not
+    part of the answer: shown run together with the answer, it reads as noise and names raw ids."""
 
     def sources(self) -> list[dict[str, str]]:
         """Elements this answer used: those it cited, then those its tools read (UI-7)."""
@@ -333,6 +336,9 @@ class ChatSession:
                 turn.progress = 'Thinking' if turn.status == 'thinking' else ''
                 self._render(turn, force=True)
             elif isinstance(event, ToolCallStart):
+                if turn.text.strip():
+                    turn.before_tools.append(turn.text.strip())
+                turn.text, turn.status = '', 'thinking'
                 turn.progress = f'Reading more of the page ({event.tool_call_name})'
                 self._render(turn, force=True)
             elif isinstance(event, ToolCallResult):
@@ -346,6 +352,9 @@ class ChatSession:
             elif isinstance(event, Custom) and event.name == 'glimpse.tool_call':
                 turn.tool_calls.append(event.value)
                 self._render(turn, force=True)
+        if not turn.text.strip() and turn.before_tools:
+            # The model stopped after a tool without a final answer: what it wrote is all there is.
+            turn.text = turn.before_tools.pop()
         self._report_usage(turn, usage)
 
     async def _stream(self, turn: Turn, messages: list[Message], page: PageContext) -> AsyncIterator[Any]:

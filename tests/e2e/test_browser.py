@@ -609,6 +609,8 @@ def test_screenshots_capture_real_widgets_with_withheld_parts_painted_over(page,
 
     # A map with no tiles, as this test has no network, still shows its marker.
     assert ask(page, 'look world').startswith('IMAGE world')
+    # Its attribution is HTML over the tiles, drawn as text on its white box.
+    assert _share(_inspected_image(page), lambda r, g, b: min(r, g, b) > 245) > 0.01
 
     assert 'has not allowed images of it' in ask(page, 'look private-photo')
     assert 'not on screen (inactive tab)' in ask(page, 'look depots')
