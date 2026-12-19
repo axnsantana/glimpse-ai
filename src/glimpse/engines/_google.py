@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -33,6 +34,9 @@ def api_error_message(code: int | None) -> str:
     return f'The model provider returned an error ({code}).'
 
 
+NO_GEMINI_KEY_MESSAGE = 'No API key is configured on the server. Set GEMINI_API_KEY.'
+
+
 class GeminiProvider:
     def __init__(self, model: str, *, api_key: str | None, base_url: str | None, max_output_tokens: int,
                  effort: str, vertex: GoogleCloud | None = None) -> None:
@@ -54,10 +58,14 @@ class GeminiProvider:
             arguments.update(vertexai=True, project=vertex.project, location=vertex.location)
         elif api_key:
             arguments['api_key'] = api_key
+        elif not (os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')):
+            # Checked here, because a client that fails to build leaves behind an object whose
+            # cleanup raises later, in whatever code runs when it is garbage collected.
+            raise EngineError(NO_GEMINI_KEY_MESSAGE)
         try:
             self.client = genai.Client(**arguments)
         except ValueError as error:
-            raise EngineError('No API key is configured on the server. Set GEMINI_API_KEY.') from error
+            raise EngineError(NO_GEMINI_KEY_MESSAGE) from error
         except Exception as error:
             if (safe := google_auth_error(error)) is not None:
                 raise safe from error
