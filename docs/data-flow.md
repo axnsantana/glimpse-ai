@@ -38,6 +38,7 @@ Panel                          in a Shadow DOM, building DOM nodes with textCont
 | `council` | The same place as `direct` with its model strings. Each role may use a different model |
 | `adk` or your ADK agent | Wherever the agent's models and tools send it. Your own tools receive the arguments the model gives them |
 | Your own engine | Wherever your code sends it |
+| An agent through [MCP](mcp.md) | The agent's own model provider, whatever `engine=` says. Only with `mcp=` on and a browser the user paired |
 
 Glimpse has no hosted service, and sends nothing to telemetry unless you pass `telemetry=`. Then it emits OpenTelemetry spans to the provider your app configures. By default they hold no page text, questions, prompts or answers. See [observability.md](observability.md).
 

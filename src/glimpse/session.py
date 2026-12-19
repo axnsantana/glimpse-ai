@@ -48,6 +48,9 @@ RENDER_INTERVAL = 0.05
 MAX_RESULT_CHARS = 2000
 """An action's return value as the model sees it. The tool loop's budget can cut it further."""
 _END = object()
+AGENT_QUESTION = 'An agent is working on this page'
+AGENT_NOTES = 50
+"""The most lines the panel keeps of what an agent did, newest last."""
 NOT_VISUAL_KINDS = frozenset({'audio'})
 """Unreadable widgets that an image would not help with."""
 
@@ -86,6 +89,9 @@ class Turn:
     before_tools: list[str] = field(default_factory=list)
     """Text the model wrote before it called a tool, such as "Let me look at chart-13." It is not
     part of the answer: shown run together with the answer, it reads as noise and names raw ids."""
+    agent: bool = False
+    """An outside agent's work through glimpse[mcp], not a question typed in the panel. Its text lists what the
+    agent did, written by Glimpse, never by the agent."""
 
     def sources(self) -> list[dict[str, str]]:
         """Elements this answer used: those it cited, then those its tools read (UI-7)."""
@@ -114,6 +120,7 @@ class Turn:
             'tokens': self.page.report.used if self.page else None,
             'budget': self.page.report.budget if self.page else None,
             'approval': self.approval,
+            'agent': self.agent,
             'actions': [{'label': record.label, 'status': record.status, 'level': record.level,
                          'arguments': [[name, value] for name, value in _shown_arguments(record)],
                          'undoable': record.undoable}
@@ -474,7 +481,9 @@ class ChatSession:
             return
         page.screenshot = functools.partial(self._capture_image, turn, page)
         self._mark_lookable(page)
-        if self._accepts_images() and any(element.can_look for element in page.elements):
+        # An outside agent's model is not known here. MCP clients take images, and the agent decides.
+        accepts = self._accepts_images() if not turn.agent else self.config.vision is not False
+        if accepts and any(element.can_look for element in page.elements):
             page.read_tools = [look_at_tool(page)]
 
     async def _capture_image(self, turn: Turn, page: PageContext, element_id: str) -> Image:
@@ -488,7 +497,7 @@ class ChatSession:
                     if any(tool.name == 'open_section' for tool in page.actions) else
                     ' Tell the user where it is, so they can open it.')
             raise ImageError(f'{element.id} is not on screen ({element.hidden_reason}), so it cannot be captured.{hint}')
-        if len(turn.images) >= self.config.max_screenshots:
+        if not turn.agent and len(turn.images) >= self.config.max_screenshots:
             raise ImageError(f'This answer has already looked at {self.config.max_screenshots} image(s), the most '
                              'allowed. Answer from what you have.')
         try:
@@ -503,6 +512,9 @@ class ChatSession:
         turn.images.append({'element_id': element.id, 'label': _source_label(element), 'data_url': image.data_url,
                             'width': image.width, 'height': image.height, 'mime': image.mime,
                             'bytes': len(image.data)})
+        if turn.agent:
+            # An agent's turn has no end, so keep only its latest images for the inspector.
+            del turn.images[:-self.config.max_screenshots]
         self._render(turn, force=True)
         return image
 
@@ -557,7 +569,7 @@ class ChatSession:
         # The model's arguments are already checked against the schema. A copy is what the user approves
         # and what runs, so nothing can change them in between.
         arguments = copy.deepcopy(arguments)
-        if len(turn.actions) >= self.config.max_actions_per_answer:
+        if not turn.agent and len(turn.actions) >= self.config.max_actions_per_answer:
             self._record(turn, action, arguments, 'limit', result='Too many actions in one answer.')
             raise ToolInputError(f'This answer has already used its {self.config.max_actions_per_answer} actions. '
                                  'Stop, and tell the user what is left to do.')
@@ -663,8 +675,11 @@ class ChatSession:
         return ('The page was read again after this action. The page state in the question is from before it, '
                 'and the read tools now return the page as it is.')
 
-    async def undo(self, turn_id: Any, index: Any) -> bool:
-        """Undo one action, when the user clicks its Undo button. Each action can be undone once."""
+    async def undo(self, turn_id: Any, index: Any, *, by: str = 'user') -> bool:
+        """Undo one action, when the user clicks its Undo button. Each action can be undone once.
+
+        :param by: who undid it, "user" or "agent", for the conversation history
+        """
         turn = next((turn for turn in self.turns if turn.id == turn_id), None)
         if turn is None or not isinstance(index, int) or index not in turn.undo:
             return False
@@ -692,8 +707,9 @@ class ChatSession:
             if span is not None:
                 self._telemetry.undo_done(span, record, ok=True)
             turn.actions[index] = replace(record, status='undone', undoable=False)
-            self.history.append(Message('user', f'[The user undid: {record.describe()}]'))
-            self.history.append(Message('assistant', '[Noted.]'))
+            if by == 'user':
+                self.history.append(Message('user', f'[The user undid: {record.describe()}]'))
+                self.history.append(Message('assistant', '[Noted.]'))
             if self.config.on_action is not None:
                 try:
                     self.config.on_action(turn.actions[index])
@@ -701,6 +717,55 @@ class ChatSession:
                     log.exception('Glimpse on_action hook failed')
         self._render(turn, force=True)
         return True
+
+    # Outside agents (glimpse[mcp]). An agent works through the same capture, tools, approval cards and Undo
+    # as the panel's own assistant. Its work shows in the panel as a turn of its own, so the user sees it.
+
+    def agent_turn(self) -> Turn:
+        """The turn that shows the agent's work, started anew once the user has asked something since."""
+        if self.turns and self.turns[-1].agent:
+            return self.turns[-1]
+        turn = Turn(id=len(self.turns) + 1, question=AGENT_QUESTION, status='done', progress='', agent=True)
+        self.turns.append(turn)
+        self._render(turn, force=True)
+        return turn
+
+    async def agent_page(self, *, max_age: float | None = None) -> tuple[Turn, PageContext]:
+        """A snapshot for the agent, with its tools, read again unless the last one is under max_age seconds old.
+
+        The page text is fitted to budget=, as for a question, and redact= has run on it.
+        """
+        turn = self.agent_turn()
+        page = turn.page
+        if page is not None and max_age is not None and time.time() - page.captured_at <= max_age:
+            return turn, page
+        page = await self.capture()
+        page.actions = self._action_tools(turn, page)
+        self._offer_screenshots(turn, page)
+        _, page = await asyncio.to_thread(prepare_request, page, [], '', self.config)
+        turn.page = page
+        return turn, page
+
+    def agent_span(self, name: str) -> contextlib.AbstractContextManager[None]:
+        """Trace one agent tool call, when telemetry is on."""
+        return self._telemetry.agent_tool(name) if self._telemetry is not None else contextlib.nullcontext()
+
+    def agent_note(self, turn: Turn, text: str) -> None:
+        """Add a line to what the panel shows the agent did. The text comes from Glimpse, never from the agent."""
+        lines = [*turn.text.splitlines(), f'- {text}']
+        turn.text = '\n'.join(lines[-AGENT_NOTES:]) + '\n'
+        self._render(turn, force=True)
+
+    async def agent_undo(self) -> str:
+        """Undo the agent's latest action that can still be undone."""
+        for turn in reversed(self.turns):
+            if not turn.agent or not turn.undo:
+                continue
+            index = max(turn.undo)
+            label = turn.actions[index].label
+            if await self.undo(turn.id, index, by='agent'):
+                return f'Undone: {label}.'
+        raise ToolInputError('There is no action of yours left to undo.')
 
     def _record(self, turn: Turn, action: Action, arguments: dict[str, Any], status: str, confirmed: bool = False,
                 result: str = '', *, undoable: bool = False) -> None:

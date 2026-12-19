@@ -66,6 +66,9 @@ def attach(
     screenshot_size: int = 1024,
     redact_image: Callable[..., Any] | None = None,
     vision: bool | None = None,
+    mcp: bool | str = False,
+    mcp_path: str = '/_glimpse/mcp',
+    mcp_allow_remote: bool = False,
 ) -> GlimpsePanel | None:
     """Add the assistant panel to this page, or to every page.
 
@@ -75,7 +78,8 @@ def attach(
 
     :param engine: "auto" (a model if credentials are found, otherwise the offline demo), "direct", "council"
         (an actor, a critic and a mediator), "adk" (a Google ADK agent built from model), "offline", your own
-        ADK agent, an object with respond(messages, page), or a function (messages, page) yielding text
+        ADK agent, an object with respond(messages, page), or a function (messages, page) yielding text.
+        None, with mcp=, has no assistant of its own: the panel only connects outside agents and shows their work
     :param model: "provider:model", for example "anthropic:claude-opus-5-5", "vertex:claude-opus-5-5",
         "vertex:gemini-flash-latest", "gemini:gemini-flash-latest", "openai:gpt-5" or "ollama:llama3.2"
     :param project: the Google Cloud project for vertex: models. Default: GOOGLE_CLOUD_PROJECT
@@ -129,10 +133,22 @@ def attach(
         it. Use it to blur faces, for example
     :param vision: whether the model takes images. Default: known for Claude, Gemini and OpenAI's GPT-4o and later.
         Set True for a local vision model, or False to never offer images
+    :param mcp: let an outside agent, such as Claude Code, use the page through MCP. True needs the user to press
+        "Connect an agent" in the panel, which pairs their browser with a token. "dev" needs no token and serves the
+        tab used most recently, on this computer only. Needs pip install "glimpse-ai[mcp]". See docs/mcp.md
+    :param mcp_path: where the MCP endpoint is served, on the app's own server
+    :param mcp_allow_remote: serve agents on other computers too. Put your own authentication in front of the app
     :return: the panel, or None when attached at module level
     """
     if isinstance(pricing, dict):
         pricing = Pricing(**pricing)
+    mcp_mode = {False: None, True: 'token', 'dev': 'dev'}.get(mcp, 'invalid') if isinstance(mcp, (bool, str)) else 'invalid'
+    if mcp_mode == 'invalid':
+        raise ValueError(f'mcp must be False, True or "dev", got {mcp!r}.')
+    chat = engine is not None
+    if not chat and mcp_mode is None:
+        raise ValueError('engine=None leaves the panel with no assistant. Pass mcp=True to connect outside agents, '
+                         'or choose an engine.')
     config = GlimpseConfig(
         context=context, budget=budget, visibility=visibility, read_inactive_sections=read_inactive_sections,
         exclude_fields=tuple(exclude_fields), redact=redact,
@@ -145,8 +161,10 @@ def attach(
         approval_timeout=approval_timeout, on_action=on_action,
         screenshots='unreadable' if screenshots is True else (screenshots or None),
         max_screenshots=max_screenshots, screenshot_size=screenshot_size, redact_image=redact_image, vision=vision,
+        mcp=mcp_mode,
     )
-    resolved = resolve_engine(engine, model=model, system_prompt=system_prompt, project=project, location=location)
+    resolved = resolve_engine(engine if chat else 'offline', model=model, system_prompt=system_prompt, project=project,
+                              location=location)
     if (actions or view_actions) and type(resolved).__name__ == 'CouncilEngine':
         log.warning('Glimpse: the council engine only reads in this version, so the actions passed to attach() '
                     'are not offered to it.')
@@ -154,8 +172,13 @@ def attach(
     overhead = getattr(resolved, 'overhead_text', None)
     if overhead is not None:
         check_budget(config.budget, overhead(PageContext()), count_tokens, getattr(resolved, 'reserved_tokens', 0))
+    agents = None
+    if mcp_mode is not None:
+        from .mcp import setup
+
+        agents = setup(mcp_mode, mcp_path, mcp_allow_remote)
     options = {'title': title, 'suggestions': tuple(suggestions), 'width': width, 'push': push, 'open': open,
-               'inspector': inspector}
+               'inspector': inspector, 'agents': agents, 'chat': chat}
 
     def add_panel(client: Client) -> GlimpsePanel:
         with client.layout:

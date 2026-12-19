@@ -256,6 +256,24 @@ class SessionTelemetry:
             _safe(span.set_status, self._status_error())
         _safe(span.end)
 
+    @contextmanager
+    def agent_tool(self, name: str) -> Iterator[None]:
+        """A span for one tool call from an outside agent through glimpse[mcp]. It holds no arguments or results."""
+        from opentelemetry import trace
+
+        attributes = {OPERATION: 'execute_tool', TOOL_NAME: name, TOOL_TYPE: 'function', AGENT_NAME: self.settings.agent_name,
+                      CONVERSATION_ID: self.conversation_id, 'glimpse.mcp': True}
+        span = _safe(self.tracer.start_span, f'execute_tool {name}', attributes=attributes) or trace.INVALID_SPAN
+        try:
+            with trace.use_span(span, end_on_exit=False):
+                yield
+        except BaseException as error:
+            _safe(span.set_attribute, ERROR_TYPE, type(error).__qualname__)
+            _safe(span.set_status, self._status_error())
+            raise
+        finally:
+            _safe(span.end)
+
     def _status_error(self) -> Any:
         from opentelemetry import trace
 

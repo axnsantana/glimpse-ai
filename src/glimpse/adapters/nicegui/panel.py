@@ -31,6 +31,8 @@ class GlimpsePanel(Element, component='panel.js'):
         push: bool = True,
         open: bool = False,
         inspector: bool | str = True,
+        agents: Any = None,
+        chat: bool = True,
     ) -> None:
         super().__init__()
         self.props['config'] = {
@@ -40,7 +42,10 @@ class GlimpsePanel(Element, component='panel.js'):
             'push': push,
             'open': open,
             'inspector': bool(inspector),
-            'banner': str(getattr(engine, 'banner', '') or ''),
+            'banner': str(getattr(engine, 'banner', '') or '') if chat else '',
+            'mcp': agents is not None,
+            'paired': agents is not None and agents.paired(client),
+            'chat': chat,
         }
         self.inspector = inspector
         self.session = ChatSession(engine, config, lambda: capture_page(client, self.session.config), self._send_turn,
@@ -56,9 +61,23 @@ class GlimpsePanel(Element, component='panel.js'):
                                                                               event.args.get('approved')))
         # The stream stops when the client is gone for good, not on a brief reconnect (NFR-2).
         client.on_delete(self.session.cancel)
+        self.agents = agents
+        if agents is not None:
+            agents.add_tab(self)
+            client.on_delete(lambda: agents.remove_tab(self))
+            self.on('glimpse_focus', lambda _: agents.touch(self))
+            self.on('glimpse_mcp_open', lambda _: agents.show_connect(self))
+            self.on('glimpse_mcp_disconnect', lambda _: agents.disconnect(self))
+
+    def agent_status(self, connected: bool) -> None:
+        """Show in the header whether an agent is paired with this browser."""
+        if not self.is_deleted:
+            self.run_method('setAgentStatus', connected)
 
     def ask(self, question: str) -> Any:
         """Ask a question, as if the user had typed it. Returns the task answering it."""
+        if not self.props['config']['chat']:
+            return None
         return self.session.ask(question)
 
     def _view_actions(self, page: Any) -> list[Any]:

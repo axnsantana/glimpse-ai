@@ -73,6 +73,10 @@ What stays your job:
 - **Validate inside the function.** Choices in `Literal` or `Enum` are enforced, but a free `str` such as an email address can be anything the model writes.
 - **Authorization.** An action runs as your code, for whoever is on the page.
 
+## Agents through MCP
+
+Without `mcp=`, no outside program can reach a page. With it, an agent such as Claude Code can use the tab a user paired from the panel, through the same capture, tools and approval cards. Each call needs that browser's token, only clients on the same computer are served unless you pass `mcp_allow_remote=True`, and the panel lists every call. What the agent reads goes to the agent's own model provider. [mcp.md](mcp.md#privacy-and-security) has the details.
+
 ## Developer context is not secret
 
 Anything in `context=` or `glimpse.describe()` is sent to the model, and **a determined user can get the assistant to repeat it**. Never put secrets, credentials or data a user should not see in it.

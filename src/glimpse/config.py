@@ -68,6 +68,8 @@ class GlimpseConfig:
     """Runs on each image before it is sent: (bytes, ElementSnapshot) -> bytes, or None to withhold it."""
     vision: bool | None = None
     """Whether the model takes images. None asks the engine, which knows the common cloud models."""
+    mcp: str | None = None
+    """None (off), "token" or "dev": outside agents may use the page through glimpse[mcp]."""
 
     def __post_init__(self) -> None:
         if isinstance(self.budget, str):
@@ -87,6 +89,8 @@ class GlimpseConfig:
             if unknown:
                 raise ValueError(f'Unknown view actions: {", ".join(unknown)}. Choose from {", ".join(BUILTIN_VIEW_ACTIONS)}.')
         reserved = set(READ_TOOL_NAMES) | (set(BUILTIN_VIEW_ACTIONS) if self.view_actions else set())
+        if self.mcp is not None:
+            reserved |= {'get_page', 'undo_last_action', 'look_at'}
         clashes = sorted({name for name in names if names.count(name) > 1 or name in reserved})
         if clashes:
             raise ValueError(f'Action names must be unique and differ from the read tools and the view actions: '

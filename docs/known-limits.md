@@ -28,6 +28,16 @@ This is version 0.4, and these are the limits we know of.
 - **Behind nginx** or any other proxy, so NFR-2 is only partly met. Streams send a progress update during silence, and closing a tab cancels the model call, but proxies may behave differently.
 - **Assumption A4 is unchanged.** Direct demand for this product is still unproven.
 
+- **Agents through MCP.** Tested with the MCP Python SDK's own client, in process and against a real server with a real browser, including pairing, approval cards and a reload. Claude Code 2.1 was tried by hand on 2026-12-19 with example 15: it read the page, filtered the grid, flagged an order after Allow, undid its filter, and was refused after Disconnect. Claude Desktop and Cursor have not been tried.
+
+## Agents through MCP
+
+- **An agent needs a tab open.** It works on a page a person has open in a browser, never on a page of its own. Scripts that should run with no browser open are not covered.
+- **HTTP only.** Clients that speak only stdio need a bridge, which Glimpse does not ship yet.
+- **One endpoint per app,** and every `attach()` must agree on its options.
+- **The tool list can go stale.** Clients read it once, so after the person moves to a page with other actions, a tool may be missing or gone until the client lists tools again.
+- **Without `storage_secret=`,** each tab pairs on its own and a reload ends its pairing.
+
 ## Capture
 
 - **Client-side edits in AG Grid are not seen.** The server reads its own copy of the rows and uses the browser only for their order and filtering. Call `grid.load_client_data()` to sync edits first.
