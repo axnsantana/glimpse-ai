@@ -61,9 +61,20 @@ glimpse.attach(
 | `invoke_agent actor`, `critic`, `mediator` | Each council role, holding its own model and tool spans | `glimpse.council.verdict` on the critic. The root gets `glimpse.council.outcome`: approved, revised, mediated or no_draft |
 | ADK's own spans | With the ADK engine | ADK's `invoke_agent`, `generate_content` and `execute_tool`, in the same trace. Glimpse adds `glimpse.tool.element_id` to its page tools |
 
+## Page actions
+
+An action the assistant calls (see [actions.md](actions.md)) is an `execute_tool` span, with:
+
+- `glimpse.action.level` (view, change or consequential), `glimpse.action.status` (done, declined, expired, failed, unavailable or limit), `glimpse.action.confirmed` and `glimpse.action.undoable`.
+- A `glimpse.await_approval` child span for the time the approval card waits, with `glimpse.action.approval` set to approved, declined, expired or cancelled. Leave it out of latency dashboards, since it measures the user.
+- A `glimpse.capture` child span with `glimpse.capture.after_action`, for reading the page again after the action.
+- When the user clicks Undo later, a separate `glimpse.action.undo` span, linked to the action's span and carrying the same `gen_ai.conversation.id`.
+
+The `glimpse.actions` counter counts actions by level and status, undos included. A rise in declined consequential actions can be an early sign of prompt injection in page text. Action arguments and results are recorded only with `content="redacted"` or `"full"`, like other tool calls. `on_action` remains the place for your own audit log.
+
 The root span starts in the current context, so if your app already traces requests, questions appear inside those traces. Stopping an answer adds a `glimpse.cancelled` event.
 
-**Metrics:** `gen_ai.client.inference.duration`, `gen_ai.client.inference.time_to_first_chunk`, `gen_ai.client.inference.usage.input_tokens` and `.output_tokens` per model call; `gen_ai.invoke_agent.duration`, `gen_ai.invoke_agent.inference_calls` and `gen_ai.invoke_agent.tool_calls` per question; `glimpse.cost` (USD, with `pricing=`) and `glimpse.session.limit_reached`.
+**Metrics:** `gen_ai.client.inference.duration`, `gen_ai.client.inference.time_to_first_chunk`, `gen_ai.client.inference.usage.input_tokens` and `.output_tokens` per model call; `gen_ai.invoke_agent.duration`, `gen_ai.invoke_agent.inference_calls` and `gen_ai.invoke_agent.tool_calls` per question; `glimpse.cost` (USD, with `pricing=`), `glimpse.session.limit_reached` and `glimpse.actions`.
 
 Names follow the [OpenTelemetry GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai), which are still at Development status and may be renamed upstream. Glimpse keeps them in one place, `glimpse/telemetry.py`.
 

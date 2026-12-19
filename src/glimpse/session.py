@@ -20,6 +20,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from . import telemetry
 from .actions import Action, ActionError, ActionRecord, Undoable, convert_arguments
 from .builder import _redact_page, prepare_request
 from .config import GlimpseConfig
@@ -601,12 +602,19 @@ class ChatSession:
             previous = turn.progress
             turn.progress = 'Waiting for your approval'
             self._render(turn, force=True)
+            trace = telemetry.current()
+            span = trace.approval_span() if trace is not None else None
+            outcome = 'cancelled'
             try:
                 approved = await asyncio.wait_for(future, self.config.approval_timeout)
-                return 'approved' if approved else 'declined'
+                outcome = 'approved' if approved else 'declined'
+                return outcome
             except TimeoutError:
-                return 'expired'
+                outcome = 'expired'
+                return outcome
             finally:
+                if trace is not None:
+                    trace.approval_done(span, outcome)
                 self._approval = None
                 turn.approval = None
                 turn.progress = previous
@@ -628,13 +636,19 @@ class ChatSession:
         page = turn.page
         if page is None:
             return ''
+        trace = telemetry.current()
+        span = trace.recapture_span() if trace is not None else None
         try:
             fresh = await self.capture()
             if self.config.redact:
                 await asyncio.to_thread(_redact_page, fresh, self.config.redact)
         except Exception:
+            if trace is not None:
+                trace.capture_done(span, None, 'capture_failed')
             log.exception('Glimpse could not read the page again after an action')
             return 'The page could not be read again after this action, so the read tools still show it as before.'
+        if trace is not None:
+            trace.capture_done(span, fresh)
         page.elements, page.notes, page.captured_at = fresh.elements, fresh.notes, fresh.captured_at
         self._mark_lookable(page)
         return ('The page was read again after this action. The page state in the question is from before it, '
@@ -647,6 +661,7 @@ class ChatSession:
             return False
         undo = turn.undo.pop(index)
         record = turn.actions[index]
+        span = self._telemetry.undo_span(turn.id, index, record) if self._telemetry is not None else None
 
         async def call() -> Any:
             result = undo()
@@ -662,7 +677,11 @@ class ChatSession:
             log.exception('Glimpse could not undo action %s', record.name)
             turn.actions[index] = replace(record, undoable=False)
             turn.engine_notices.append(f'Could not undo: {record.label}.')
+            if span is not None:
+                self._telemetry.undo_done(span, record, ok=False)
         else:
+            if span is not None:
+                self._telemetry.undo_done(span, record, ok=True)
             turn.actions[index] = replace(record, status='undone', undoable=False)
             self.history.append(Message('user', f'[The user undid: {record.describe()}]'))
             self.history.append(Message('assistant', '[Noted.]'))
@@ -679,6 +698,9 @@ class ChatSession:
         record = ActionRecord(name=action.name, label=action.label, level=action.level, arguments=arguments,
                               status=status, confirmed=confirmed, result=result[:MAX_RESULT_CHARS], undoable=undoable)
         turn.actions.append(record)
+        trace = telemetry.current()
+        if trace is not None:
+            trace.action_recorded(turn.id, len(turn.actions) - 1, record)
         self._render(turn, force=True)
         if self.config.on_action is not None:
             try:
