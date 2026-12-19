@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-19)
 
 - **Screenshots.** `attach(screenshots="unreadable")` lets the assistant look at an image of a widget it cannot read as text, such as a map, a 3D scene, a picture or a bar chart drawn with matplotlib, through a new read-only `look_at` tool. `"all"` also covers charts it can read. It is off by default, offered only for elements on screen and only to models that take images (Claude, Gemini, and OpenAI's GPT-4o and later, or any model with `vision=True`). Images are captured in the user's browser, or rendered on the server for matplotlib, with withheld parts painted over. `describe(element, screenshot=False)` keeps an element out, `redact_image=` can change or withhold an image, `max_screenshots=` and `screenshot_size=` limit them, and images count toward the budget. The inspector shows each image sent. Custom engines can call `await page.capture(element_id)`. See [docs/screenshots.md](docs/screenshots.md) and example 14.
 - **Text written before a tool call is no longer part of the answer.** A model that wrote "Let me look at chart-13." before calling a tool had that run into its answer, raw id included. It is kept on the turn as `before_tools`, and used as the answer only when nothing follows the tool call.
