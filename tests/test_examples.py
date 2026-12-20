@@ -593,6 +593,7 @@ async def test_16_specialists_read_in_parallel_and_only_the_lead_acts_after_appr
         assert zaragoza['available'] == 208 and zaragoza['cover'] == 7.4
 
         assert await panel.session.undo(turn.id, 0)
+        await asyncio.sleep(0.01)  # As helpers.ask does: lets the last update go out before the test ends.
         assert tables['Scheduled transfers'].rows == []
         assert next(row for row in grid.options['rowData'] if row['code'] == 'ZAZ')['available'] == 520
 
