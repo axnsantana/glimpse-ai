@@ -26,12 +26,20 @@ from typing import Any
 from .. import telemetry
 from ..engine import EngineError, Message
 from ..events import EngineEvent, StepStarted, TextMessageContent, ToolCallEnd, ToolCallResult, ToolCallStart, Usage, usage_event
-from ..images import ToolResult
+from ..images import ToolResult, image_tokens
 from ..page import PageContext
 from ..prompt import default_system_prompt, tool_result_block, user_turn
 from ..tokens import estimate_tokens, truncate_to_tokens
 from ..tools import Tool, ToolInputError
-from .direct import MAX_TOOL_RESULT_TOKENS, google_auth_error, google_cloud, parse_model, tool_call_record, tool_schemas_text
+from .direct import (
+    MAX_TOOL_RESULT_TOKENS,
+    google_auth_error,
+    google_cloud,
+    image_family,
+    parse_model,
+    tool_call_record,
+    tool_schemas_text,
+)
 
 log = logging.getLogger('glimpse')
 
@@ -101,6 +109,25 @@ class AdkEngine:
         if callable(self.system_prompt):
             return self.system_prompt(page)
         return default_system_prompt(page) if self.system_prompt is None else self.system_prompt
+
+    @property
+    def image_family(self) -> str:
+        """The image token rule of the agents' models, or "" if Glimpse cannot tell that they all take images.
+
+        For your own agent, every LlmAgent in it must name a Claude or Gemini model. Otherwise pass vision=True
+        on attach() to offer images anyway.
+        """
+        if self.agent is None:
+            return image_family(self.model)
+        families = {_model_family(agent) for agent in _llm_agents(self.agent)}
+        if not families or '' in families:
+            return ''
+        return 'claude' if 'claude' in families else families.pop()
+
+    @property
+    def accepts_images(self) -> bool:
+        """Whether the look_at tool can be offered. attach(vision=...) overrides it."""
+        return bool(self.image_family)
 
     def overhead_text(self, page: PageContext) -> str:
         """The instruction and tools Glimpse adds, so the budget can count them."""
@@ -180,7 +207,7 @@ class AdkEngine:
             raise EngineError(INSTALL_MESSAGE) from error
 
         budget = _ToolBudget(page.report.remaining or 0)
-        page_tools = [_adk_tool(tool, budget) for tool in page.tools]
+        page_tools = [_adk_tool(tool, budget, self.image_family or 'claude') for tool in page.tools]
         agent = self._agent_for(page, page_tools)
         sessions = InMemorySessionService()
         session = await sessions.create_session(app_name=APP_NAME, user_id=USER_ID)
@@ -238,8 +265,33 @@ class _ToolBudget:
         self.remaining -= estimate_tokens(content)
         return content
 
+    def take(self, cost: int) -> bool:
+        """Spend cost tokens on images, if they fit in what is left."""
+        if cost > self.remaining:
+            return False
+        self.remaining -= cost
+        return True
 
-def _adk_tool(tool: Tool, budget: _ToolBudget) -> Any:
+
+def _llm_agents(agent: Any) -> list[Any]:
+    from google.adk.agents import LlmAgent
+
+    found = [agent] if isinstance(agent, LlmAgent) else []
+    for sub in getattr(agent, 'sub_agents', ()):
+        found += _llm_agents(sub)
+    return found
+
+
+def _model_family(agent: Any) -> str:
+    """ "claude" or "gemini" for an agent whose model Glimpse recognises, else "". """
+    model = agent.model if isinstance(agent.model, str) else getattr(agent.model, 'model', '')
+    name = str(model or '').rsplit('/', 1)[-1]
+    if name.startswith('claude') and not name.startswith(('claude-2', 'claude-instant')):
+        return 'claude'
+    return 'gemini' if name.startswith('gemini') else ''
+
+
+def _adk_tool(tool: Tool, budget: _ToolBudget, family: str) -> Any:
     """Wrap one page tool or action as an ADK tool, with the same checks as the direct engine."""
     from google.adk.tools.base_tool import BaseTool
     from google.genai import types
@@ -253,15 +305,22 @@ def _adk_tool(tool: Tool, budget: _ToolBudget) -> Any:
             try:
                 # Read tools go to a worker thread. Actions run on the event loop and ask the user when needed.
                 content, error = await tool.run(args), False
-                if isinstance(content, ToolResult):
-                    # ADK tools return dicts, so images do not reach an ADK agent in this version.
-                    content = content.text + '\n[The image could not be sent to this agent.]'
             except ToolInputError as problem:
                 content, error = str(problem), True
+            images = ()
+            if isinstance(content, ToolResult):
+                content, images = content.text, content.images
             fitted = budget.fit(content)
+            if images and not budget.take(sum(image_tokens(image.width, image.height, family) for image in images)):
+                fitted, images = fitted + '\n[The image was left out, because it did not fit in the remaining budget.]', ()
             if telemetry.current() is not None:
-                _note_tool(args, truncated=fitted != content)
-            return {'error' if error else 'result': tool_result_block(fitted)}
+                _note_tool(args, truncated=not fitted.startswith(content))
+            result: dict[str, Any] = {'error' if error else 'result': tool_result_block(fitted)}
+            if images:
+                # ADK moves Parts found in a tool's result into the function response, which Gemini 3 and
+                # Claude both read as images in the tool result.
+                result['images'] = [types.Part.from_bytes(data=image.data, mime_type=image.mime) for image in images]
+            return result
 
     return PageTool(name=tool.name, description=tool.description)
 

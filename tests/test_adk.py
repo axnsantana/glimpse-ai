@@ -325,3 +325,62 @@ def test_adk_model_errors_share_the_provider_messages(code, message, expected):
     from glimpse.engines.adk import _event_error_message
 
     assert expected in _event_error_message(code, message)
+
+
+# Images reach ADK agents.
+
+
+def _image_parts(request) -> list:
+    response = request.contents[-1].parts[0].function_response
+    return [part.inline_data for part in response.parts or ()]
+
+
+async def test_look_at_sends_the_image_to_an_adk_agent_in_the_function_response():
+    from .test_screenshots import IMAGE, session
+
+    model = scripted(call_reply('look_at', {'element_id': 'map-1'}), text_reply('Two sites [ref:map-1].'))
+    model.model = 'gemini-3.5-flash'
+    engine = AdkEngine(LlmAgent(name='analyst', model=model))
+    assert engine.image_family == 'gemini' and engine.accepts_images
+    chat = session(engine, screenshots='unreadable')
+    await asyncio.wait_for(chat.ask('How many sites are on the map?'), 20)
+    turn = chat.turns[-1]
+    assert turn.status == 'done', turn.error
+    assert 'look_at' in declared_tools(model.requests[0])
+    blob, = _image_parts(model.requests[1])
+    assert blob.data == IMAGE.data and blob.mime_type == 'image/png'
+    response = model.requests[1].contents[-1].parts[0].function_response.response
+    assert 'images' not in response and response['result'].startswith('<tool_result>')
+    assert [image['element_id'] for image in turn.images] == ['map-1']
+
+
+async def test_adk_agents_with_unknown_models_are_not_offered_images_unless_vision_is_set():
+    from .test_screenshots import session
+
+    mixed = SequentialAgent(name='team', sub_agents=[
+        LlmAgent(name='a', model=scripted(text_reply('x'))), LlmAgent(name='b', model='gemini-3.5-flash')])
+    assert AdkEngine(mixed).image_family == ''
+    assert AdkEngine(model='anthropic:claude-opus-5-5').image_family == 'claude'
+    both = SequentialAgent(name='team', sub_agents=[
+        LlmAgent(name='a', model='claude-opus-5-5'), LlmAgent(name='b', model='gemini-3.5-flash')])
+    assert AdkEngine(both).image_family == 'claude', 'mixed families count images at the dearer rule'
+
+    model = scripted(call_reply('look_at', {'element_id': 'map-1'}), text_reply('Two sites.'))
+    chat = session(AdkEngine(LlmAgent(name='analyst', model=model)), screenshots='unreadable')
+    await asyncio.wait_for(chat.ask('How many sites?'), 20)
+    assert 'look_at' not in declared_tools(model.requests[0])
+
+    model = scripted(call_reply('look_at', {'element_id': 'map-1'}), text_reply('Two sites.'))
+    chat = session(AdkEngine(LlmAgent(name='analyst', model=model)), screenshots='unreadable', vision=True)
+    await asyncio.wait_for(chat.ask('How many sites?'), 20)
+    assert len(_image_parts(model.requests[1])) == 1
+
+
+def test_images_spend_the_same_tool_budget_as_text():
+    from glimpse.engines import adk
+
+    budget = adk._ToolBudget(1000)
+    budget.fit('x' * 400)
+    left = budget.remaining
+    assert not budget.take(left + 1), 'an image that does not fit is left out, and costs nothing'
+    assert budget.take(left) and budget.remaining == 0

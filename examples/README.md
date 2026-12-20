@@ -26,6 +26,7 @@ No API key is needed. Without one, the panel runs in offline demo mode and says 
 | [13_observability.py](13_observability.py) | One OpenTelemetry trace per question, with no page text by default | Ask a question, then open `/traces` |
 | [14_screenshots.py](14_screenshots.py) | The assistant looks at a map, a 3D scene and a matplotlib chart it cannot read as data | Ask "Which region sold more units?", then open "What the assistant saw" |
 | [15_mcp.py](15_mcp.py) | An agent such as Claude Code uses the page through MCP: reads it, filters the grid, and asks before flagging an order | Press "Agent" in the panel, paste the command into Claude Code, and ask "What is on my dashboard?" |
+| [16_decision_room.py](16_decision_room.py) | A team of ADK agents reads a map, charts and tables, recommends a stock transfer, and applies it once the user approves | Ask the first suggestion, read the evidence, press Allow, then Undo |
 
 ## Why this is useful
 
