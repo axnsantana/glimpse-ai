@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Images reach ADK agents.** With `screenshots=`, an ADK agent's `look_at` call now gets the image in the function response, as the direct engine does, instead of a note that it could not be sent. ADK has carried images in tool results since 2.14, the lowest version Glimpse supports. `look_at` is offered when every `LlmAgent` in your agent names a Claude or Gemini model, or when you pass `vision=True`. Images count toward the budget at the rule of the dearest model in the team.
+- **Example 16, a decision room.** Three specialist ADK agents read a map, charts and tables in parallel, and a decision lead recommends a stock transfer and schedules it after the user approves it on a card, with Undo. The specialists can read the page but not act on it.
+
 ## 0.5.0 (2026-12-20)
 
 - **Agents through MCP.** `attach(mcp=True)` serves an MCP endpoint at `/_glimpse/mcp` on the app's own server, so Claude Code, Claude Desktop, Cursor and other MCP clients can use a page: `get_page`, the read tools, `look_at`, view actions, your `@glimpse.action` functions and `undo_last_action`. The agent works on a browser tab the user paired by pressing **Agent** in the panel, which shows a ready-to-paste command with a token. Actions beyond the view still wait for **Allow** in that tab, the panel lists everything the agent does, and **Disconnect** ends the pairing. Only clients on the same computer are served unless you pass `mcp_allow_remote=True`. `mcp="dev"` skips the token for local development. `engine=None` gives a panel for agents only, with no model key. Install with `pip install "glimpse-ai[mcp]"`. See [docs/mcp.md](docs/mcp.md) and example 15.

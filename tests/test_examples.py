@@ -509,6 +509,94 @@ async def test_14_looks_at_widgets_with_no_readable_data_and_never_at_the_withhe
         assert 'What the assistant saw' in turn.text
 
 
+# 16: a team of ADK agents reads the map, charts and tables, and applies a decision once approved.
+
+
+async def test_16_without_a_key_the_page_runs_and_says_the_agents_are_off(open_example, monkeypatch):
+    for name in ('GLIMPSE_MODEL', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_CLOUD_PROJECT'):
+        monkeypatch.delenv(name, raising=False)
+    async with open_example('16') as user:
+        await user.open('/')
+        await user.should_see('The agents are off')
+        turn = await ask(panel_of(user), 'Which warehouse has the most stock available?')
+        assert turn.status == 'done'
+        rendered = turn.page.rendered
+        assert 'map "Network map" (no readable data, look_at can show it)' in rendered
+        for label in ('Demand forecast', 'Madrid projected stock', 'Trucks available tomorrow', 'Lanes into Madrid'):
+            assert label in rendered
+
+
+async def test_16_specialists_read_in_parallel_and_only_the_lead_acts_after_approval(open_example, monkeypatch):
+    import pytest
+
+    pytest.importorskip('google.adk')
+    pytest.importorskip('anthropic')
+    from nicegui import ElementFilter, ui
+
+    import glimpse
+
+    from .test_adk import call_reply, scripted, system_text, text_reply
+
+    monkeypatch.delenv('GLIMPSE_MODEL', raising=False)
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-key')
+    async with open_example('16') as user:
+        await user.open('/')
+        panel = panel_of(user)
+        engine = panel.session.engine
+        assert isinstance(engine, glimpse.AdkEngine) and engine.answer_from == ('decision_lead',)
+        assert engine.image_family == 'claude', 'the map analyst may look at the map'
+        evidence, lead = engine.agent.sub_agents
+        assert lead.name == 'decision_lead'
+        assert [agent.name for agent in evidence.sub_agents] == ['table_analyst', 'chart_analyst', 'map_analyst']
+
+        models = {
+            'table_analyst': scripted(call_reply('schedule_transfer', {'origin': 'VLC', 'destination': 'MAD',
+                                                                       'pallets': 26, 'ship_date': '21 Dec'}),
+                                      text_reply('- ZAZ can send 380')),
+            'chart_analyst': scripted(text_reply('- Madrid runs out on 24 Dec; 552 pallets needed')),
+            'map_analyst': scripted(text_reply('- VLC is inside the storm area')),
+            'decision_lead': scripted(call_reply('schedule_transfer', {'origin': 'ZAZ', 'destination': 'MAD',
+                                                                       'pallets': 302, 'ship_date': '21 Dec'}),
+                                      text_reply('Scheduled 12 trucks from Zaragoza.')),
+        }
+
+        def scripted_team(agent):
+            update = {'sub_agents': [scripted_team(sub) for sub in agent.sub_agents]}
+            if agent.name in models:
+                update['model'] = models[agent.name]
+            return agent.clone(update=update)
+
+        engine.agent = scripted_team(engine.agent)
+        task = panel.ask('Madrid will run short of water next week. Find the best transfer and schedule it once I approve.')
+        await _until(lambda: panel.session.turns[-1].approval)
+        approval = panel.session.turns[-1].approval
+        assert approval['label'] == 'Schedule a stock transfer'
+        panel.session.resolve_approval(approval['id'], True)
+        await task
+        await asyncio.sleep(0.01)
+        turn = panel.session.turns[-1]
+        assert turn.status == 'done', turn.error
+        assert turn.text == 'Scheduled 12 trucks from Zaragoza.', 'only the lead writes the answer'
+        assert [(a.name, a.status, a.confirmed) for a in turn.actions] == [('schedule_transfer', 'done', True)]
+
+        blocked = models['table_analyst'].requests[1].contents[-1].parts[0].function_response.response
+        assert 'Specialists only read the page' in blocked['error'], 'a specialist cannot call an action'
+        lead_system = system_text(models['decision_lead'].requests[0])
+        assert 'VLC is inside the storm area' in lead_system and 'ZAZ can send 380' in lead_system
+
+        with user:
+            tables = {t.props.get('title'): t for t in ElementFilter(kind=ui.table)}
+            grid = next(iter(ElementFilter(kind=ui.aggrid)))
+        assert tables['Scheduled transfers'].rows == [
+            {'id': 0, 'route': 'ZAZ → MAD', 'pallets': 312, 'trucks': 12, 'ship_date': '21 Dec', 'cost': 10200}]
+        zaragoza = next(row for row in grid.options['rowData'] if row['code'] == 'ZAZ')
+        assert zaragoza['available'] == 208 and zaragoza['cover'] == 7.4
+
+        assert await panel.session.undo(turn.id, 0)
+        assert tables['Scheduled transfers'].rows == []
+        assert next(row for row in grid.options['rowData'] if row['code'] == 'ZAZ')['available'] == 520
+
+
 # 15: an outside agent through MCP.
 
 

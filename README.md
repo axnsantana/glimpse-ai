@@ -62,6 +62,7 @@ Each one is a small runnable app, and each one runs in the test suite as it ship
 | 13 | [Observability](https://github.com/axnsantana/glimpse-ai/blob/main/examples/13_observability.py) | One OpenTelemetry trace per question, with no page text in it by default |
 | 14 | [Screenshots](https://github.com/axnsantana/glimpse-ai/blob/main/examples/14_screenshots.py) | Looking at a map, a 3D scene and a matplotlib chart it cannot read as data |
 | 15 | [Agents through MCP](https://github.com/axnsantana/glimpse-ai/blob/main/examples/15_mcp.py) | Claude Code or another agent uses the page, with the same tools and approval cards |
+| 16 | [Decision room](https://github.com/axnsantana/glimpse-ai/blob/main/examples/16_decision_room.py) | A team of Google ADK agents reads a map, charts and tables, recommends a decision, and applies it once the user approves |
 
 ## What makes it different
 

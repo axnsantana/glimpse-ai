@@ -68,7 +68,8 @@ No library is added to your page. The capture code is sent to the browser only w
 | Gemini 3 on the Gemini API or Vertex AI, and the `-latest` aliases, which Glimpse assumes point to Gemini 3 | Inside the function response |
 | Gemini 2.x | As a part of the same turn as the function response |
 | OpenAI, and OpenAI-compatible servers such as Ollama or vLLM | In a user message right after the tool message, because Chat Completions takes images only in user messages |
-| The council and ADK engines | Not offered by default. With `vision=True`, the council's roles get images like the direct engine, and an ADK agent gets the note without the image |
+| ADK agents | Inside the function response, which ADK passes on to Claude and Gemini 3. Offered when every `LlmAgent` in the agent names a Claude or Gemini model, or with `vision=True` |
+| The council engine | Not offered by default. With `vision=True`, the council's roles get images like the direct engine |
 | Your own engine | `await page.capture(element_id)` returns a `glimpse.Image`, with the same rules as `look_at` |
 
 None of these has been tried against a real provider yet. They are tested against local servers that speak each provider's wire format. See [known-limits.md](known-limits.md).
