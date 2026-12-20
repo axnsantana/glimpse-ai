@@ -53,7 +53,7 @@ Claude Opus 5.5 has been run live on Anthropic's API, and Gemini on Vertex AI ha
 | DEV-3 | MUST, prov. | Done | Example 04, `test_script_mode_gets_a_panel_per_client` and `test_root_function_app_follows_sub_page_navigation` (e2e). The shared auto-index page no longer exists in NiceGUI 3 |
 | DEV-4 | SHOULD | Done | `test_exact_system_prompt_override` |
 | DEV-5 | SHOULD | Done | `test_usage_hook_cost_and_session_limits`. Limits are per session, so they reset on reload |
-| DEV-6 | SHOULD | Partial | [versioning.md](versioning.md) is written, and CI with the pre-release job has passed on GitHub. CI does not run on a schedule, so a new NiceGUI release goes unnoticed until the next push. Releases publish through `.github/workflows/release.yml` ([releasing.md](releasing.md)), which has not published yet |
+| DEV-6 | SHOULD | Partial | [versioning.md](versioning.md) is written, and CI with the pre-release job has passed on GitHub. CI does not run on a schedule, so a new NiceGUI release goes unnoticed until the next push. Releases publish through `.github/workflows/release.yml` ([releasing.md](releasing.md)), which published 0.4.0 and 0.5.0 to PyPI |
 
 ## Engines
 

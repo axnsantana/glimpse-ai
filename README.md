@@ -27,7 +27,7 @@ Users get a side panel where they can ask about what is on their screen. The ass
 pip install "glimpse-ai[anthropic]"
 ```
 
-Pick the extra for your model: `anthropic`, `vertex` for Google Cloud Vertex AI, `gemini`, `openai` for OpenAI and local models, and `adk` for Google ADK agents, `otel` for OpenTelemetry tracing, and `mcp` to let agents such as Claude Code use your pages. The package is `glimpse-ai`, and you import it as `glimpse`. Python 3.11 or later and NiceGUI 3.19 or 4 are required.
+Pick the extra for your model: `anthropic`, `vertex` for Google Cloud Vertex AI, `gemini`, `openai` for OpenAI and local models, or `adk` for Google ADK agents. Add `otel` for OpenTelemetry traces and metrics, and `mcp` to let agents such as Claude Code use your pages. The package is `glimpse-ai`, and you import it as `glimpse`. Python 3.11 or later and NiceGUI 3.19 or 4 are required.
 
 ## Try it
 
@@ -78,6 +78,7 @@ Passing data to a chat function by hand works until users start filtering. Then 
 | **Acts when you allow it** | Optional: `view_actions=True` lets it filter, sort, zoom and open tabs, with Undo. Mark your own functions with `@glimpse.action`, and anything beyond a change to the view waits for the user to approve it. See [page actions](https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md) |
 | **Looks when you allow it** | Optional: `screenshots="unreadable"` lets it look at an image of a map, a 3D scene or another widget it cannot read as data, when a question needs it. See [screenshots](https://github.com/axnsantana/glimpse-ai/blob/main/docs/screenshots.md) |
 | **Open to your agents** | Optional: `mcp=True` lets Claude Code, Claude Desktop or Cursor use a page the user paired from the panel, with the same tools, approval cards and Undo. See [agents through MCP](https://github.com/axnsantana/glimpse-ai/blob/main/docs/mcp.md) |
+| **Remembers when you allow it** | Optional: `keep_history=True` keeps the conversation when the user reloads the page in the same browser tab |
 | **Small** | NiceGUI is the only required dependency |
 
 ![The panel beside a host app with its own drawers and hostile CSS](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/existing-layout.png)
