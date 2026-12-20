@@ -16,7 +16,7 @@ from ..engine import EngineError, Message
 from ..events import EngineEvent, StepStarted, TextMessageContent
 from ..images import Image
 from ..tools import Tool
-from .direct import GoogleCloud, RoundResult, ToolCall, google_auth_error
+from .direct import GoogleCloud, RoundResult, ToolCall, google_auth_error, status_error_message
 
 log = logging.getLogger('glimpse')
 
@@ -135,13 +135,14 @@ class _AnthropicConversation:
                 raise EngineError('The model provider refused access with the credentials configured on the '
                                   'server.') from error
             except anthropic.RateLimitError as error:
-                raise EngineError('The model provider is rate limiting this app. Please try again shortly.') from error
+                log.warning('Anthropic rate limit (429): %s', error)
+                raise EngineError(status_error_message(429, f'{error} {getattr(error, "body", "")}')) from error
             except anthropic.NotFoundError as error:
                 log.error('Anthropic rejected model %r: %s', provider.model, error)
                 raise EngineError('The model configured on the server was not found.') from error
             except anthropic.APIStatusError as error:
                 log.error('Anthropic API error %s: %s', error.status_code, error)
-                raise EngineError(f'The model provider returned an error ({error.status_code}).') from error
+                raise EngineError(status_error_message(error.status_code, str(error))) from error
             except anthropic.APIConnectionError as error:
                 log.error('Could not reach Anthropic: %s', error)
                 raise EngineError('The server could not reach the model provider.') from error

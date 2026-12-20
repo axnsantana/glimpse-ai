@@ -4,6 +4,7 @@
 
 - **Agents through MCP.** `attach(mcp=True)` serves an MCP endpoint at `/_glimpse/mcp` on the app's own server, so Claude Code, Claude Desktop, Cursor and other MCP clients can use a page: `get_page`, the read tools, `look_at`, view actions, your `@glimpse.action` functions and `undo_last_action`. The agent works on a browser tab the user paired by pressing **Agent** in the panel, which shows a ready-to-paste command with a token. Actions beyond the view still wait for **Allow** in that tab, the panel lists everything the agent does, and **Disconnect** ends the pairing. Only clients on the same computer are served unless you pass `mcp_allow_remote=True`. `mcp="dev"` skips the token for local development. `engine=None` gives a panel for agents only, with no model key. Install with `pip install "glimpse-ai[mcp]"`. See [docs/mcp.md](docs/mcp.md) and example 15.
 - With `mcp=` on, action names `get_page`, `undo_last_action` and `look_at` are reserved.
+- **Clearer message when the model is busy.** An overloaded provider (503, or Anthropic's 529) now shows "The model is busy right now. Please try again in a moment." instead of "The model provider returned an error (503)", and 500, 502 and 504 say the provider had a temporary problem. A 429 from a quota that ran out, such as Gemini's daily free-tier limit or OpenAI's `insufficient_quota`, says the usage limit has been reached rather than "try again shortly". All providers and the ADK engine share these messages, and the status code stays in the server log.
 
 ## 0.4.0 (2026-12-19)
 

@@ -361,14 +361,15 @@ def _event_error_message(code: str, message: str) -> str:
     """ADK reports a failed model call as an event with a status name or number, and the message."""
     from ._google import api_error_message
 
-    statuses = {'UNAUTHENTICATED': 401, 'PERMISSION_DENIED': 403, 'NOT_FOUND': 404, 'RESOURCE_EXHAUSTED': 429}
+    statuses = {'UNAUTHENTICATED': 401, 'PERMISSION_DENIED': 403, 'NOT_FOUND': 404, 'RESOURCE_EXHAUSTED': 429,
+                'INTERNAL': 500, 'UNAVAILABLE': 503, 'DEADLINE_EXCEEDED': 504}
     if code.isdigit():
-        return api_error_message(int(code))
+        return api_error_message(int(code), message)
     if code in statuses:
-        return api_error_message(statuses[code])
+        return api_error_message(statuses[code], message)
     leading = message.split(' ', 1)[0]
     if leading.isdigit():
-        return api_error_message(int(leading))
+        return api_error_message(int(leading), message)
     return 'The agent could not answer. The details are in the server log.'
 
 
@@ -381,5 +382,5 @@ def _safe_error(error: Exception) -> EngineError | None:
         from ._google import api_error_message
 
         log.error('The ADK agent failed with status %s: %s', code, error)
-        return EngineError(api_error_message(code))
+        return EngineError(api_error_message(code, str(error)))
     return None

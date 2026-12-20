@@ -17,22 +17,20 @@ from ..engine import EngineError, Message
 from ..events import EngineEvent, StepStarted, TextMessageContent
 from ..images import Image
 from ..tools import Tool
-from .direct import GoogleCloud, RoundResult, ToolCall, google_auth_error
+from .direct import GoogleCloud, RoundResult, ToolCall, google_auth_error, status_error_message
 
 log = logging.getLogger('glimpse')
 
 FILTERED_REASONS = ('SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'RECITATION', 'IMAGE_SAFETY')
 
 
-def api_error_message(code: int | None) -> str:
+def api_error_message(code: int | None, detail: str = '') -> str:
     """The same safe messages the other providers give, by HTTP status."""
     if code in (401, 403):
         return 'The model provider rejected the credentials configured on the server.'
-    if code == 429:
-        return 'The model provider is rate limiting this app. Please try again shortly.'
     if code == 404:
         return 'The model configured on the server was not found.'
-    return f'The model provider returned an error ({code}).'
+    return status_error_message(code, detail)
 
 
 NO_GEMINI_KEY_MESSAGE = 'No API key is configured on the server. Set GEMINI_API_KEY.'
@@ -157,7 +155,7 @@ class _GeminiConversation:
                         calls.append(part.function_call)
         except errors.APIError as error:
             log.error('%s API error %s for model %r: %s', provider.platform, error.code, provider.model, error)
-            raise EngineError(api_error_message(error.code)) from error
+            raise EngineError(api_error_message(error.code, str(error))) from error
         except Exception as error:
             if (safe := google_auth_error(error)) is not None:
                 raise safe from error

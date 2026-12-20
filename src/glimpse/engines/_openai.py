@@ -14,7 +14,7 @@ from ..engine import EngineError, Message
 from ..events import EngineEvent, TextMessageContent
 from ..images import Image
 from ..tools import Tool
-from .direct import RoundResult, ToolCall
+from .direct import RoundResult, ToolCall, status_error_message
 
 log = logging.getLogger('glimpse')
 
@@ -104,13 +104,14 @@ class _OpenAIConversation:
         except openai.AuthenticationError as error:
             raise EngineError('The model provider rejected the API key configured on the server.') from error
         except openai.RateLimitError as error:
-            raise EngineError('The model provider is rate limiting this app. Please try again shortly.') from error
+            log.warning('Model API rate limit (429): %s', error)
+            raise EngineError(status_error_message(429, f'{error} {getattr(error, "body", "")}')) from error
         except openai.NotFoundError as error:
             log.error('The endpoint rejected model %r: %s', provider.model, error)
             raise EngineError('The model configured on the server was not found.') from error
         except openai.APIStatusError as error:
             log.error('Model API error %s: %s', error.status_code, error)
-            raise EngineError(f'The model provider returned an error ({error.status_code}).') from error
+            raise EngineError(status_error_message(error.status_code, str(error))) from error
         except openai.APIConnectionError as error:
             log.error('Could not reach the model endpoint: %s', error)
             raise EngineError('The server could not reach the model provider.') from error
