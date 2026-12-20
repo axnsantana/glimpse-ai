@@ -145,10 +145,11 @@ footer { margin-top: 80px; border-top: 1px solid var(--line); padding-block: 24p
 <div class="wrap">
 
 <header class="top">
-  <div class="brand">Glimpse <span>0.3</span></div>
+  <div class="brand">Glimpse <span>0.5</span></div>
   <nav aria-label="Main">
     <a href="#engines">Models</a>
     <a href="#reads">What it reads</a>
+    <a href="#more">Actions and agents</a>
     <a href="#examples">Examples</a>
     <a href="#status">Status</a>
     <a href="https://github.com/axnsantana/glimpse-ai">GitHub</a>
@@ -281,7 +282,7 @@ glimpse.attach(<span class="hl">engine=my_engine</span>)</pre>
 
 <section class="row media">
   <div class="prose">
-    <h2>Read-only doesn’t mean safe</h2>
+    <h2>Model output is treated as hostile</h2>
     <p>Assistants have leaked data through a rendered image or link, with no write tools involved, so Glimpse treats model output as hostile. In this screenshot an engine acts like a compromised model, and the browser makes no request to the attacker.</p>
     <ul>
       <li>Images in answers are never rendered, and external links aren’t clickable unless you allow the host</li>
@@ -303,6 +304,18 @@ glimpse.attach(<span class="hl">engine=my_engine</span>)</pre>
   <figure class="shot"><a class="zoom" href="images/inspector.png"><img src="images/inspector.png" width="2160" height="1350" loading="lazy" alt="The assistant panel with 'What the assistant saw' open, showing the token budget and the page state that was sent."></a></figure>
 </section>
 
+
+<section id="more" class="prose">
+  <h2>It can act, look and work with your agents, when you allow it</h2>
+  <p>Each of these is off until you turn it on in <code>attach()</code>.</p>
+  <dl class="engines">
+    <dt>Page actions</dt><dd><code>view_actions=True</code> lets the assistant filter and sort a grid, zoom a chart and open tabs, each with Undo. Mark your own functions with <code>@glimpse.action</code>, and anything beyond a change to the view waits for the user to click Allow. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md">Page actions</a></dd>
+    <dt>Screenshots</dt><dd><code>screenshots="unreadable"</code> lets it look at an image of a map, a 3D scene or a matplotlib chart it cannot read as data, with withheld parts painted over. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/screenshots.md">Screenshots</a></dd>
+    <dt>Your agents</dt><dd><code>mcp=True</code> lets Claude Code, Claude Desktop or Cursor use a tab the user paired from the panel, with the same tools, approval cards and Undo. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/mcp.md">Agents through MCP</a></dd>
+    <dt>Telemetry</dt><dd><code>telemetry=True</code> sends one OpenTelemetry trace per question, plus metrics for tokens, cost and durations, with no page text unless you ask for it. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/observability.md">Observability</a></dd>
+    <dt>History</dt><dd><code>keep_history=True</code> keeps the conversation when the user reloads the page in the same browser tab.</dd>
+  </dl>
+</section>
 
 <section id="examples" class="prose">
   <h2>Small apps to try</h2>
@@ -328,12 +341,12 @@ glimpse.attach(<span class="hl">engine=my_engine</span>)</pre>
 
 <section id="status" class="prose">
   <h2>Where it stands</h2>
-  <p>Glimpse is an early alpha, for NiceGUI only, and read-only. Here is what has and hasn’t been tested.</p>
+  <p>Glimpse is an early alpha, for NiceGUI only. It reads by default, and changes the page only when you allow it. Here is what has and hasn’t been tested.</p>
   <div class="state">
     <div>
       <h3>Tested</h3>
       <ul>
-        <li>Over 200 tests on Python 3.11, 3.12 and 3.14, plus 15 in a real browser, in CI</li>
+        <li>Over 350 tests on Python 3.11, 3.12 and 3.14, 21 of them in a real browser, in CI</li>
         <li>Grid filters, chart zoom, Shadow DOM isolation and blocked exfiltration, in a real browser</li>
         <li>Real requests against Claude’s token counter, all within budget</li>
         <li>Claude Opus 5.5 got 30 of 30 reference questions right, including 4 answered from another tab, in one run on one dashboard with a simple scorer, so read it as an early sign and not a benchmark</li>
@@ -342,8 +355,9 @@ glimpse.attach(<span class="hl">engine=my_engine</span>)</pre>
     <div>
       <h3>Not yet</h3>
       <ul>
-        <li>OpenAI, Gemini, Vertex AI and local models have only run against a local imitation of their APIs</li>
-        <li>The council and ADK engines have run with scripted models only, and the council is not yet measured against a single model</li>
+        <li>OpenAI, Claude on Vertex AI and local models have only run against a local imitation of their APIs. Gemini has answered real questions in hand testing, but has not been scored</li>
+        <li>The council and ADK engines have run with scripted models only, and the council is not yet measured against a single model. The council only reads</li>
+        <li>Agents through MCP were tried with Claude Code only, not yet Claude Desktop or Cursor</li>
         <li>Tested behind nginx only, not yet behind Caddy, Traefik or a cloud load balancer</li>
         <li>No other UI frameworks</li>
       </ul>
