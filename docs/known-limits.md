@@ -1,6 +1,6 @@
 # Known limits
 
-This is version 0.4, and these are the limits we know of.
+This is version 0.5, and these are the limits we know of.
 
 ## How far it has been tested
 
@@ -14,7 +14,6 @@ This is version 0.4, and these are the limits we know of.
 **Not tested with a real provider:**
 
 - **Screenshots.** Tried by hand on 2026-12-19 with real models in example 14: Claude Opus 5.5 and Gemini (`gemini-flash-latest`, `gemini-3.5-flash-lite`) answered every question about a 3D scene, a matplotlib chart and a map correctly, and looked only when the text could not answer. Gemini billed about 1,080 to 1,100 tokens per image, under the 1,120 Glimpse reserves. OpenAI has not received an image, and no real Gemini 2.x model was available to try the separate-part format, which the Gemini documentation does not cover.
-
 - **OpenAI.** The code runs against the real SDK and a local server that imitates the API, but no request has reached OpenAI. The `gpt-5` default is an assumption.
 - **Local models.** `ollama:` was only tested against the same local server, so the quality drop from a cloud model is unknown.
 - **Other Claude models.** Only Opus 5.5 was run. The fallback path was never triggered by a real refusal.
@@ -22,13 +21,12 @@ This is version 0.4, and these are the limits we know of.
 - **Gemini.** Gemini on Vertex AI has answered real questions on a real Google Cloud project, in hand testing by the maintainer. It has not been scored on the reference questions, so how its quality compares with Claude is unknown. The Gemini API (`gemini:`) has not been tried for real. The `gemini-flash-latest` default is still an assumption, and the token estimate was calibrated on Claude.
 - **The council engine.** Its flow is tested with scripted models only. Spike S3 has not run, so whether its extra calls give better answers is unknown. An approved draft appears in one piece rather than streaming.
 - **The ADK engine.** Tested with the real ADK runner and a scripted model, and with ADK's Gemini class against a local server. No real agent has run. Only `sub_agents` trees get the page tools, and ADK 2's graph `Workflow` API was not tried.
+- **Agents through MCP.** Tested with the MCP Python SDK's own client, in process and against a real server with a real browser, including pairing, approval cards and a reload. Claude Code 2.1 was tried by hand on 2026-12-19 with example 15: it read the page, filtered the grid, flagged an order after Allow, undid its filter, and was refused after Disconnect. Claude Desktop and Cursor have not been tried.
 
 **Not tested in real conditions:**
 
 - **Behind Caddy, Traefik or a cloud load balancer.** nginx with its default timeouts passed every check in [deploying.md](deploying.md), including 90 seconds of model silence and a tab closed mid-answer.
 - **Assumption A4 is unchanged.** Direct demand for this product is still unproven.
-
-- **Agents through MCP.** Tested with the MCP Python SDK's own client, in process and against a real server with a real browser, including pairing, approval cards and a reload. Claude Code 2.1 was tried by hand on 2026-12-19 with example 15: it read the page, filtered the grid, flagged an order after Allow, undid its filter, and was refused after Disconnect. Claude Desktop and Cursor have not been tried.
 
 ## Agents through MCP
 
@@ -76,4 +74,4 @@ The tests pass on Python 3.11, but stopping the server at the moment an answer f
 
 ## Not in this version
 
-Actions in the council engine, built-in view actions for `ui.table` and Plotly zoom (see [actions.md](actions.md)), a second framework, a second agent framework besides ADK, an AG-UI inbound adapter and `glimpse[mcp]`. See [requirements-status.md](requirements-status.md).
+Actions in the council engine, built-in view actions for `ui.table` and Plotly zoom (see [actions.md](actions.md)), a second framework, a second agent framework besides ADK, an AG-UI inbound adapter, and a stdio bridge for MCP clients that cannot speak HTTP. See [requirements-status.md](requirements-status.md).

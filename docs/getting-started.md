@@ -6,6 +6,8 @@ Glimpse adds an assistant in a side panel to a NiceGUI app. It answers questions
 
 ```bash
 pip install "glimpse-ai[anthropic]"    # or [vertex] for Vertex AI, [gemini], [openai] for OpenAI and local models, [adk]
+pip install "glimpse-ai[otel]"         # optional: OpenTelemetry traces and metrics
+pip install "glimpse-ai[mcp]"          # optional: let agents such as Claude Code use your pages
 ```
 
 You import it as `glimpse`. Python 3.11 or later and NiceGUI 3.19 or 4 are required.
@@ -66,6 +68,11 @@ Under each answer, open **What the assistant saw**. It shows exactly what was se
 | `on_usage=`, `pricing=`, `max_session_tokens=`, `max_session_cost=` | Track and limit spending |
 | `system_prompt=` | Replaces the built-in system prompt exactly |
 | `push=False` | Overlay the page instead of making room for the panel |
+| `view_actions=True` | Let the assistant filter and sort grids, zoom charts and open tabs, each with Undo ([actions.md](actions.md)) |
+| `actions=` | Your own functions marked with `@glimpse.action`. Anything beyond a change to the view waits for the user to approve it ([actions.md](actions.md)) |
+| `screenshots=` | `"unreadable"` lets the assistant look at an image of a map, a 3D scene or another widget it cannot read as data ([screenshots.md](screenshots.md)) |
+| `telemetry=True` | OpenTelemetry traces and metrics, with no page text by default ([observability.md](observability.md)) |
+| `mcp=True` | Let Claude Code, Claude Desktop or Cursor use a tab the user paired from the panel ([mcp.md](mcp.md)) |
 
 `help(glimpse.adapters.nicegui.attach)` lists them all.
 
@@ -79,5 +86,7 @@ glimpse.exclude(secret_card)
 ## Next
 
 - The [examples](../examples/README.md) show each feature in a running app
-- [security.md](security.md) before you ship to customers
+- [actions.md](actions.md) to let the assistant change the page
+- [mcp.md](mcp.md) to let your own agents use the page
+- [security.md](security.md) before you ship to customers, and [deploying.md](deploying.md) if it runs behind a reverse proxy
 - [known-limits.md](known-limits.md) for what does not work yet
