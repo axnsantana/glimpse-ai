@@ -24,6 +24,9 @@ from .panel import GlimpsePanel
 
 log = logging.getLogger('glimpse')
 
+DEFAULT_KEPT_TURNS = 20
+"""Questions keep_history=True keeps across a reload."""
+
 
 def attach(
     *,
@@ -48,6 +51,7 @@ def attach(
     probe: bool = True,
     probe_timeout: float = 1.0,
     request_timeout: float = 300.0,
+    keep_history: bool | int = False,
     telemetry: Any = None,
     title: str = 'Assistant',
     suggestions: Collection[str] = (),
@@ -105,6 +109,10 @@ def attach(
     :param probe: read browser-only state such as grid filters and chart zoom
     :param probe_timeout: seconds to wait for the browser
     :param request_timeout: seconds of silence before an answer is given up on
+    :param keep_history: keep the conversation when the user reloads the page or comes back to it in the same
+        browser tab. True keeps the last 20 questions, or pass a number. Kept in server memory for that tab only
+        (app.storage.tab), and never when NiceGUI keeps tab storage in Redis. Sources from before a reload are
+        shown but no longer open
     :param telemetry: True traces each question with OpenTelemetry, recording no page text, prompts or answers.
         Pass glimpse.Telemetry(content="redacted") to record what the model saw. Default: GLIMPSE_TELEMETRY.
         Needs pip install "glimpse-ai[otel]", and a TracerProvider that your app configures
@@ -177,8 +185,15 @@ def attach(
         from .mcp import setup
 
         agents = setup(mcp_mode, mcp_path, mcp_allow_remote)
+    if isinstance(keep_history, bool):
+        kept = DEFAULT_KEPT_TURNS if keep_history else 0
+    elif isinstance(keep_history, int) and keep_history >= 0:
+        kept = keep_history
+    else:
+        raise ValueError(f'keep_history must be True, False or a number of questions, got {keep_history!r}.')
     options = {'title': title, 'suggestions': tuple(suggestions), 'width': width, 'push': push, 'open': open,
-               'inspector': inspector, 'agents': agents, 'chat': chat}
+               'inspector': inspector, 'agents': agents, 'chat': chat,
+               'keep_history': kept}
 
     def add_panel(client: Client) -> GlimpsePanel:
         with client.layout:

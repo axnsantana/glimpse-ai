@@ -54,7 +54,7 @@ This is version 0.4, and these are the limits we know of.
 
 ## Conversations
 
-- A conversation lasts for one page load. Reloading or navigating starts a new one (open question A5 in the research plan).
+- A conversation lasts for one page load unless you pass `keep_history=True`. With it, a reload or coming back to the page in the same browser tab shows the conversation again, and the model gets it as history. Sources from before the reload are named but no longer open, and "What the assistant saw" is not kept, because the page it describes is gone. A new browser tab starts a new conversation. With `NICEGUI_REDIS_URL` set, NiceGUI keeps tab storage in Redis, so Glimpse ignores `keep_history` and logs a warning.
 - With several server workers, each client stays on the worker that served it, as is usual for NiceGUI. Glimpse adds nothing for shared state.
 - Earlier answers go back to the model as text only, so reasoning from earlier turns does not carry over.
 

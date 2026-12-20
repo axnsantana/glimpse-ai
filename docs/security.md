@@ -6,7 +6,7 @@ A read-only assistant can still leak data. In several documented incidents, data
 
 | Risk | Defence | Requirement |
 |---|---|---|
-| One user's data reaching another | Each snapshot comes from one client's element tree, and each conversation lives on that client. Nothing is stored at module level, and a test scans the code for it | SEC-1 |
+| One user's data reaching another | Each snapshot comes from one client's element tree, and each conversation lives on that client. Nothing is stored at module level, and a test scans the code for it. With `keep_history=True` the conversation is kept in NiceGUI's per-tab server memory, as text only, and never in Redis | SEC-1 |
 | Data exfiltration through images | Images in model output are never rendered. They become a text note, so no request is made | SEC-2 |
 | Script or HTML in model output | Output is parsed into a tree on the server, and the panel builds DOM nodes with `textContent`. `innerHTML` is not used anywhere, and a test enforces it | SEC-2, SEC-9 |
 | Data exfiltration through links | External links are not clickable unless the host is in `allowed_link_hosts`. Same-site paths stay clickable | SEC-3 |
@@ -96,7 +96,7 @@ The same applies to `system_prompt=`.
 - Authorization. Glimpse shows the assistant what your page shows the user, so a page that shows too much will leak too much.
 - Choosing where data may go. Read the table in [data-flow.md](data-flow.md).
 - Sanitizing your own use of `ui.html` and `ui.markdown`.
-- Rate limits and app-wide spending limits. Per-session limits are built in, but they reset on reload, so they do not stop a determined user. Use `on_usage` and your own accounting if that matters.
+- Rate limits and app-wide spending limits. Per-session limits are built in. They reset on reload unless you pass `keep_history=True`, and even then a new tab starts afresh, so they do not stop a determined user. Use `on_usage` and your own accounting if that matters.
 - Custom engines. Sanitizing and fencing still apply to them, but a tool your engine adds is yours to secure.
 - ADK agents. Glimpse adds only its read-only page tools, and any actions you pass to `attach()`, which keep their approval step. Tools, callbacks and sub-agents you give your agent run with whatever access your code gives them, and a prompt injection in page text can try to call them. Keep tools that change things out of an agent that reads untrusted pages, or put a confirmation step in front of them.
 - Google Cloud credentials. Vertex AI calls use the server's Application Default Credentials. Give the service account only the Vertex AI User role, so a leaked credential cannot do more.

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from nicegui import background_tasks
 from nicegui.client import Client
 from nicegui.element import Element
 
@@ -13,9 +15,15 @@ from ...engine import Engine
 from ...images import Image
 from ...page import ElementSnapshot
 from ...session import ChatSession, Turn
+from . import _compat
 from .capture import capture_page
 from .screenshot import capture_element
 from .view_actions import view_actions
+
+log = logging.getLogger('glimpse')
+
+STORAGE_KEY = 'glimpse'
+"""Where conversations live in app.storage.tab, by page path."""
 
 
 class GlimpsePanel(Element, component='panel.js'):
@@ -33,6 +41,7 @@ class GlimpsePanel(Element, component='panel.js'):
         inspector: bool | str = True,
         agents: Any = None,
         chat: bool = True,
+        keep_history: int = 0,
     ) -> None:
         super().__init__()
         self.props['config'] = {
@@ -50,7 +59,12 @@ class GlimpsePanel(Element, component='panel.js'):
         self.inspector = inspector
         self.session = ChatSession(engine, config, lambda: capture_page(client, self.session.config), self._send_turn,
                                    run_in_page=self._run_in_page, page_actions=self._view_actions,
-                                   screenshot=self._screenshot)
+                                   screenshot=self._screenshot, on_change=self._save if keep_history else None)
+        self.keep_history = keep_history
+        self._tab: Any = None
+        self._path = _compat.page_url(client)
+        if keep_history and chat:
+            background_tasks.create(self._restore(), name='glimpse restore conversation')
         self.on('glimpse_send', lambda event: self.ask(str(event.args.get('text', ''))))
         self.on('glimpse_cancel', lambda _: self.session.cancel())
         self.on('glimpse_clear', lambda _: self._clear())
@@ -68,6 +82,34 @@ class GlimpsePanel(Element, component='panel.js'):
             self.on('glimpse_focus', lambda _: agents.touch(self))
             self.on('glimpse_mcp_open', lambda _: agents.show_connect(self))
             self.on('glimpse_mcp_disconnect', lambda _: agents.disconnect(self))
+
+    async def _restore(self) -> None:
+        """Show the conversation this tab had on this page before a reload (#15)."""
+        try:
+            await self.client.connected()
+        except TimeoutError:
+            return
+        if self.is_deleted:
+            return
+        tab = _compat.tab_storage(self)
+        if tab is None:
+            log.warning('Glimpse: keep_history is ignored because NiceGUI keeps tab storage in Redis '
+                        '(NICEGUI_REDIS_URL), where the conversation would be shared and kept for days.')
+            return
+        self._tab = tab
+        saved = (tab.get(STORAGE_KEY) or {}).get(self._path)
+        for turn in self.session.restore(saved):
+            self._send_turn(turn)
+
+    def _save(self) -> None:
+        if self._tab is None:
+            return
+        conversations = dict(self._tab.get(STORAGE_KEY) or {})
+        if self.session.turns:
+            conversations[self._path] = self.session.saved(self.keep_history)
+        else:
+            conversations.pop(self._path, None)
+        self._tab[STORAGE_KEY] = conversations
 
     def agent_status(self, connected: bool) -> None:
         """Show in the header whether an agent is paired with this browser."""

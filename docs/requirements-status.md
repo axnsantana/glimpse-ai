@@ -128,5 +128,5 @@ Not yet measured: how often a real model acts when it should, and stays still wh
 ### Where this differs from the Gemini research
 
 - **It recommends Pydantic AI for the direct engine.** The SRS asks for near-zero dependencies and no required agent framework (NFR-1, ENG-3), so the direct engine uses provider SDKs as optional extras.
-- **It stores history in `app.storage.tab`.** Glimpse keeps it on the client connection for now. That is simpler and safer for SEC-1, but a reload loses the conversation.
+- **It stores history in `app.storage.tab`.** Glimpse keeps it on the client connection, and copies it to `app.storage.tab` only with `keep_history=True` (#15), as text, and never when tab storage is in Redis.
 - **Its probe example reads rows from the browser.** Glimpse reads row indices instead, because a large reply over Socket.IO can drop the connection, and the server already has the rows.

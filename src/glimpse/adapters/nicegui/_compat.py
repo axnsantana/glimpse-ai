@@ -51,3 +51,19 @@ def page_url(client: Any) -> str:
     if current and base != current and '{' in base:
         return base.split('{')[0].rstrip('/') + current
     return current if current and base == '/' else base
+
+
+def tab_storage(element: Element) -> Any:
+    """NiceGUI's per-tab storage for the element's client, or None when it is shared or persistent.
+
+    app.storage.tab is server memory for one browser tab, which keeps a conversation private to it. With
+    NICEGUI_REDIS_URL set, NiceGUI keeps it in Redis instead, shared between servers and kept for days, so Glimpse
+    does not put page data there. Call it once the client is connected.
+    """
+    from nicegui import app
+    from nicegui.storage import Storage
+
+    if getattr(Storage, 'redis_url', None):
+        return None
+    with element:
+        return app.storage.tab
