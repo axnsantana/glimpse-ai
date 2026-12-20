@@ -66,7 +66,7 @@ What the agent reads goes to the agent's model provider, not to the one your `en
 | Risk | Defence |
 |---|---|
 | Someone else's agent reads a user's tab | Each call needs the token of a paired browser. Tokens are 32 random bytes, held in memory only, compared in constant time, and never logged |
-| The endpoint is reachable from the network | Only clients on this computer are served unless you pass `mcp_allow_remote=True`. Host and Origin headers are checked against DNS rebinding |
+| The endpoint is reachable from the network | Only clients on this computer are served unless you pass `mcp_allow_remote=True`. Host and Origin headers are checked against DNS rebinding, and a request with a reverse proxy's headers, such as `X-Forwarded-For`, is refused. Behind a proxy, read [deploying.md](deploying.md#if-you-use-mcp) |
 | The person does not know an agent is connected | The header shows it, and the panel lists every call the agent makes |
 | Page text tells the agent to act | Anything above `view` needs **Allow** in the browser, and the arguments shown are the ones that run. An agent's own permission prompt is not enough, since a client can be set to approve everything |
 | An agent floods the app | 120 calls a minute per browser |

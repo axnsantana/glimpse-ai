@@ -209,6 +209,11 @@ def bearer_token(headers: Any) -> str | None:
     return token.strip() or None if scheme.lower() == 'bearer' else None
 
 
+PROXY_HEADERS = ('forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip', 'via')
+"""Headers a reverse proxy adds. A proxy on this computer connects from loopback, so without mcp_allow_remote a
+request that came through one is refused, whoever sent it to the proxy."""
+
+
 def is_loopback(host: str | None) -> bool:
     if not host:
         return False
@@ -278,6 +283,11 @@ class AgentServer:
                                       'Pass mcp_allow_remote=True to attach(), behind your own authentication.')
             return
         headers = {key.decode('latin-1').lower(): value.decode('latin-1') for key, value in scope.get('headers', ())}
+        if not self.allow_remote and any(name in headers for name in PROXY_HEADERS):
+            await _respond(send, 403, 'glimpse[mcp] accepts connections from this computer only, and this one came '
+                                      'through a proxy. Pass mcp_allow_remote=True to attach(), behind your own '
+                                      'authentication.')
+            return
         if not self.hub.authorized(bearer_token(headers)):
             await _respond(send, 401, 'Pair this agent with a browser tab first: open the app, open the assistant '
                                       'panel, and press "Connect an agent".', {'www-authenticate': 'Bearer'})

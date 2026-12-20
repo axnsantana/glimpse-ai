@@ -19,7 +19,7 @@ Users get a side panel where they can ask about what is on their screen. The ass
 
 ![Glimpse beside a sales dashboard. The user asks how many orders are shown and which has the highest amount, and the assistant answers 240 orders, with SO-1047 the highest. The user then filters the grid's Region column to EMEA and asks again, and the assistant answers 80 of the 240 orders, with SO-1126 the highest](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/glimpse-demo.gif)
 
-> **Status: 0.4, an early MVP.** Capture, the panel and the security defaults are tested in a real browser. With Claude Opus 5.5, it answered all 30 reference questions correctly, including 4 asked from one tab and answered from another, in one run on a single dashboard with a simple scorer. That is a good early sign, not a full evaluation. See [known limits](https://github.com/axnsantana/glimpse-ai/blob/main/docs/known-limits.md).
+> **Status: 0.5, an early MVP.** Capture, the panel and the security defaults are tested in a real browser. With Claude Opus 5.5, it answered all 30 reference questions correctly, including 4 asked from one tab and answered from another, in one run on a single dashboard with a simple scorer. That is a good early sign, not a full evaluation. See [known limits](https://github.com/axnsantana/glimpse-ai/blob/main/docs/known-limits.md).
 
 ## Install
 
@@ -101,6 +101,7 @@ Everything runs in your NiceGUI process. Read [Data flow](https://github.com/axn
 - [Observability](https://github.com/axnsantana/glimpse-ai/blob/main/docs/observability.md): OpenTelemetry traces and metrics
 - [Visibility policy](https://github.com/axnsantana/glimpse-ai/blob/main/docs/visibility-policy.md): what counts as "seen"
 - [Security and privacy](https://github.com/axnsantana/glimpse-ai/blob/main/docs/security.md)
+- [Deploying behind a reverse proxy](https://github.com/axnsantana/glimpse-ai/blob/main/docs/deploying.md)
 - [Known limits](https://github.com/axnsantana/glimpse-ai/blob/main/docs/known-limits.md)
 - [Releasing](https://github.com/axnsantana/glimpse-ai/blob/main/docs/releasing.md)
 - [Versioning](https://github.com/axnsantana/glimpse-ai/blob/main/docs/versioning.md)

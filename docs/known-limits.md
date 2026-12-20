@@ -25,7 +25,7 @@ This is version 0.4, and these are the limits we know of.
 
 **Not tested in real conditions:**
 
-- **Behind nginx** or any other proxy, so NFR-2 is only partly met. Streams send a progress update during silence, and closing a tab cancels the model call, but proxies may behave differently.
+- **Behind Caddy, Traefik or a cloud load balancer.** nginx with its default timeouts passed every check in [deploying.md](deploying.md), including 90 seconds of model silence and a tab closed mid-answer.
 - **Assumption A4 is unchanged.** Direct demand for this product is still unproven.
 
 - **Agents through MCP.** Tested with the MCP Python SDK's own client, in process and against a real server with a real browser, including pairing, approval cards and a reload. Claude Code 2.1 was tried by hand on 2026-12-19 with example 15: it read the page, filtered the grid, flagged an order after Allow, undid its filter, and was refused after Disconnect. Claude Desktop and Cursor have not been tried.
