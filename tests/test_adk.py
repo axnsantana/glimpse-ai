@@ -313,3 +313,15 @@ async def test_actions_reach_your_agent_and_keep_their_approval_step():
     turn = session.turns[-1]
     assert turn.status == 'done', turn.error
     assert calls == ['SO-7'] and turn.actions[0].confirmed
+
+
+@pytest.mark.parametrize('code, message, expected', [
+    ('UNAVAILABLE', 'The model is overloaded.', 'busy right now'),
+    ('503', 'Service Unavailable', 'busy right now'),
+    ('RESOURCE_EXHAUSTED', 'Quota exceeded for quotaId GenerateRequestsPerDayPerProjectPerModel', 'usage limit'),
+    ('RESOURCE_EXHAUSTED', 'Too many requests per minute', 'rate limiting'),
+])
+def test_adk_model_errors_share_the_provider_messages(code, message, expected):
+    from glimpse.engines.adk import _event_error_message
+
+    assert expected in _event_error_message(code, message)

@@ -105,7 +105,7 @@ Not yet measured: how often a real model acts when it should, and stays still wh
 | ID | Priority | Status | Evidence or gap |
 |---|---|---|---|
 | NFR-1 | MUST | Done | NiceGUI is the only required dependency, and `test_core_does_not_import_nicegui_or_any_provider` checks the imports, including ADK, google-genai and Google auth |
-| NFR-2 | SHOULD | Partial | Heartbeats, cancel on close and a reconnect test exist. **Not tested behind nginx** |
+| NFR-2 | SHOULD | Done | Heartbeats, cancel on close and a reconnect test exist. Tested behind nginx with default timeouts: see [deploying.md](deploying.md) |
 | NFR-3 | MUST | Done | `test_concurrent_sessions_*` |
 | NFR-4 | SHOULD, prov. | Partial | `test_snapshot_does_not_block_the_event_loop` applies a smoke limit on 300,000 rows. Numeric targets wait for S1 |
 | NFR-5 | SHOULD, prov. | Partial | 30 questions in `test_fidelity.py`, plus 4 live questions about other tabs, slides and collapsed sections. Whether the facts reach the model is tested in every run. Claude Opus 5.5 scored 30/30 live, and 4/4 on the other-section questions, in one run with a simple substring scorer and the probe off. Pass thresholds wait for spike S1 |
@@ -128,5 +128,5 @@ Not yet measured: how often a real model acts when it should, and stays still wh
 ### Where this differs from the Gemini research
 
 - **It recommends Pydantic AI for the direct engine.** The SRS asks for near-zero dependencies and no required agent framework (NFR-1, ENG-3), so the direct engine uses provider SDKs as optional extras.
-- **It stores history in `app.storage.tab`.** Glimpse keeps it on the client connection for now. That is simpler and safer for SEC-1, but a reload loses the conversation.
+- **It stores history in `app.storage.tab`.** Glimpse keeps it on the client connection, and copies it to `app.storage.tab` only with `keep_history=True` (#15), as text, and never when tab storage is in Redis.
 - **Its probe example reads rows from the browser.** Glimpse reads row indices instead, because a large reply over Socket.IO can drop the connection, and the server already has the rows.

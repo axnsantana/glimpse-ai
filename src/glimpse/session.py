@@ -52,6 +52,8 @@ AGENT_QUESTION = 'An agent is working on this page'
 AGENT_NOTES = 50
 """The most lines the panel keeps of what an agent did, newest last."""
 NOT_VISUAL_KINDS = frozenset({'audio'})
+SAVED_STATE_VERSION = 1
+"""The shape of ChatSession.saved(). restore() ignores any other version."""
 """Unreadable widgets that an image would not help with."""
 
 
@@ -92,11 +94,15 @@ class Turn:
     agent: bool = False
     """An outside agent's work through glimpse[mcp], not a question typed in the panel. Its text lists what the
     agent did, written by Glimpse, never by the agent."""
+    restored: bool = False
+    """Shown again after a page reload. The page it read is gone, so its sources only name what it used."""
+    restored_sources: list[dict[str, Any]] = field(default_factory=list)
+    restored_actions: list[dict[str, Any]] = field(default_factory=list)
 
     def sources(self) -> list[dict[str, str]]:
         """Elements this answer used: those it cited, then those its tools read (UI-7)."""
         if self.page is None:
-            return []
+            return self.restored_sources
         wanted = [*self.citations, *(call['element_id'] for call in self.tool_calls if call.get('element_id'))]
         sources = []
         for element_id in dict.fromkeys(wanted):
@@ -121,10 +127,12 @@ class Turn:
             'budget': self.page.report.budget if self.page else None,
             'approval': self.approval,
             'agent': self.agent,
-            'actions': [{'label': record.label, 'status': record.status, 'level': record.level,
-                         'arguments': [[name, value] for name, value in _shown_arguments(record)],
-                         'undoable': record.undoable}
-                        for record in self.actions],
+            'restored': self.restored,
+            'actions': self.restored_actions or [
+                {'label': record.label, 'status': record.status, 'level': record.level,
+                 'arguments': [[name, value] for name, value in _shown_arguments(record)],
+                 'undoable': record.undoable}
+                for record in self.actions],
         }
 
     def inspection(self, *, full: bool = False, system_prompt: str = '') -> dict[str, Any]:
@@ -201,6 +209,7 @@ class ChatSession:
         run_in_page: Callable[[Callable[[], Awaitable[Any]]], Awaitable[Any]] | None = None,
         page_actions: Callable[[PageContext], list[Action]] | None = None,
         screenshot: Callable[[ElementSnapshot, int], Awaitable[Image]] | None = None,
+        on_change: Callable[[], None] | None = None,
     ) -> None:
         self.engine = engine
         self.config = resolve_budget(config, engine)
@@ -212,6 +221,8 @@ class ChatSession:
         """Built-in actions the adapter offers for one captured page, such as view actions."""
         self.screenshot = screenshot
         """Captures one element as an image of at most a given longest edge. Supplied by the adapter (CAP-8)."""
+        self.on_change = on_change
+        """Called when the conversation changed: an answer finished, an action was undone, or it was cleared."""
         self._approval: tuple[str, asyncio.Future] | None = None
         self._approval_lock = asyncio.Lock()
         self.turns: list[Turn] = []
@@ -236,7 +247,7 @@ class ChatSession:
         question = question.strip()
         if not question or self.running:
             return None
-        turn = Turn(id=len(self.turns) + 1, question=question)
+        turn = Turn(id=self._next_id(), question=question)
         self.turns.append(turn)
         limit = self._limit_reached()
         if limit:
@@ -249,6 +260,9 @@ class ChatSession:
         self._task = asyncio.create_task(self._run(turn))
         return self._task
 
+    def _next_id(self) -> int:
+        return max((turn.id for turn in self.turns), default=0) + 1
+
     def cancel(self) -> None:
         """Stop the answer in progress. The engine's iterator is closed."""
         if self.running:
@@ -259,6 +273,71 @@ class ChatSession:
         self.cancel()
         self.turns.clear()
         self.history.clear()
+        self._changed()
+
+    def _changed(self) -> None:
+        if self.on_change is not None:
+            try:
+                self.on_change()
+            except Exception:
+                log.exception('Glimpse could not save the conversation')
+
+    def saved(self, max_turns: int | None = None) -> dict[str, Any]:
+        """The finished conversation as plain JSON values, to show again after a page reload (#15).
+
+        Holds what the panel showed and the history as text, never the page snapshot, images or Undo functions.
+        Session totals are kept too, so a reload does not reset max_session_tokens or max_session_cost.
+        """
+        turns = [turn for turn in self.turns if turn.status in ('done', 'stopped', 'error')]
+        history = self.history
+        if max_turns is not None:
+            turns = turns[-max_turns:] if max_turns else []
+            history = history[-2 * max_turns:] if max_turns else []
+        shown = []
+        for turn in turns:
+            view = turn.view()
+            shown.append({
+                'id': turn.id, 'question': turn.question, 'status': turn.status, 'blocks': view['blocks'],
+                'notices': view['notices'], 'error': turn.error, 'agent': turn.agent,
+                'sources': [{'id': source['id'], 'label': source['label'], 'kind': source['kind']}
+                            for source in view['sources']],
+                'actions': [{**action, 'undoable': False} for action in view['actions']],
+            })
+        return {'version': SAVED_STATE_VERSION, 'turns': shown,
+                'history': [[message.role, message.content] for message in history],
+                'total_tokens': self.total_tokens, 'total_cost': self.total_cost}
+
+    def restore(self, state: Any) -> list[Turn]:
+        """Take back a conversation from saved(). Anything malformed is skipped. Returns the turns to show."""
+        if self.turns or not isinstance(state, dict) or state.get('version') != SAVED_STATE_VERSION:
+            return []
+        turns = []
+        for item in state.get('turns') or []:
+            try:
+                turn = Turn(id=int(item['id']), question=str(item['question']), status=str(item['status']),
+                            progress='', blocks=list(item['blocks']), notices=[str(n) for n in item['notices']],
+                            error=str(item['error']), agent=bool(item['agent']), restored=True,
+                            restored_sources=[{'id': str(s['id']), 'label': str(s['label']), 'kind': str(s['kind']),
+                                               'dom': '', 'reveal': False} for s in item['sources']])
+                turn.restored_actions = [
+                    {'label': str(a['label']), 'status': str(a['status']), 'level': str(a['level']),
+                     'arguments': [[str(name), str(value)] for name, value in a['arguments']], 'undoable': False}
+                    for a in item['actions']]
+            except (KeyError, TypeError, ValueError):
+                continue
+            turns.append(turn)
+        history = []
+        for entry in state.get('history') or []:
+            if isinstance(entry, list) and len(entry) == 2 and entry[0] in ('user', 'assistant'):
+                history.append(Message(entry[0], str(entry[1])))
+        self.turns = turns
+        self.history = history
+        try:
+            self.total_tokens = max(self.total_tokens, int(state.get('total_tokens', 0)))
+            self.total_cost = max(self.total_cost, float(state.get('total_cost', 0.0)))
+        except (TypeError, ValueError):
+            pass
+        return turns
 
     def _limit_reached(self) -> str:
         config = self.config
@@ -292,6 +371,7 @@ class ChatSession:
             turn.progress = ''
             self._render(turn, force=True)
             self._remember(turn)
+            self._changed()
             if trace is not None:
                 trace.error_type = error_type
                 trace.finish(turn)
@@ -716,6 +796,7 @@ class ChatSession:
                 except Exception:
                     log.exception('Glimpse on_action hook failed')
         self._render(turn, force=True)
+        self._changed()
         return True
 
     # Outside agents (glimpse[mcp]). An agent works through the same capture, tools, approval cards and Undo
@@ -725,7 +806,7 @@ class ChatSession:
         """The turn that shows the agent's work, started anew once the user has asked something since."""
         if self.turns and self.turns[-1].agent:
             return self.turns[-1]
-        turn = Turn(id=len(self.turns) + 1, question=AGENT_QUESTION, status='done', progress='', agent=True)
+        turn = Turn(id=self._next_id(), question=AGENT_QUESTION, status='done', progress='', agent=True)
         self.turns.append(turn)
         self._render(turn, force=True)
         return turn
@@ -755,6 +836,7 @@ class ChatSession:
         lines = [*turn.text.splitlines(), f'- {text}']
         turn.text = '\n'.join(lines[-AGENT_NOTES:]) + '\n'
         self._render(turn, force=True)
+        self._changed()
 
     async def agent_undo(self) -> str:
         """Undo the agent's latest action that can still be undone."""

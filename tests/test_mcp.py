@@ -36,9 +36,10 @@ async def agent(token: str | None, *, client_host: str = '127.0.0.1'):
         yield client
 
 
-async def post(token: str | None = None, *, client_host: str = '127.0.0.1'):
+async def post(token: str | None = None, *, client_host: str = '127.0.0.1', extra: dict | None = None):
     """A bare request, to check what is refused before MCP starts."""
     headers = {'Authorization': f'Bearer {token}'} if token else {}
+    headers.update(extra or {})
     transport = http.ASGITransport(core.app, client=(client_host, 5000))
     async with http.AsyncClient(transport=transport, base_url=BASE) as raw:
         return await raw.post('/_glimpse/mcp', json={}, headers={**headers, 'accept': 'application/json'})
@@ -118,6 +119,15 @@ async def test_other_computers_are_refused_by_default(user: User):
     response = await post(token, client_host='192.168.1.20')
     assert response.status_code == 403
     assert 'mcp_allow_remote' in response.json()['error']
+
+
+@pytest.mark.parametrize('header', ['X-Forwarded-For', 'X-Real-IP', 'Forwarded', 'Via', 'X-Forwarded-Host'])
+async def test_requests_through_a_reverse_proxy_are_refused_by_default(user: User, header):
+    """#14: a proxy on this computer connects from loopback, so its headers give it away."""
+    dashboard(mcp='dev')
+    await user.open('/')
+    response = await post(client_host='127.0.0.1', extra={header: '203.0.113.9'})
+    assert response.status_code == 403 and 'proxy' in response.json()['error']
 
 
 async def test_disconnect_ends_the_pairing(user: User):

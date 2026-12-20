@@ -218,6 +218,9 @@ async def test_anthropic_proxy_gets_no_first_party_only_fields(provider, monkeyp
     (429, 'rate limiting'),
     (404, 'not found'),
     (400, 'returned an error (400)'),
+    (503, 'busy right now'),
+    (529, 'busy right now'),
+    (500, 'temporary problem'),
 ])
 @pytest.mark.allow_error_logs
 async def test_anthropic_errors_become_safe_messages(anthropic_env, status, expected):
@@ -227,6 +230,8 @@ async def test_anthropic_errors_become_safe_messages(anthropic_env, status, expe
     turn, _ = await answer(DirectEngine('anthropic:claude-opus-5-5'))
     assert turn.status == 'error' and expected in turn.error
     assert 'secret' not in turn.error
+    if status >= 500:
+        assert str(status) not in turn.error
 
 
 def openai_chunk(content=None, tool_calls=None, finish=None, usage=None) -> str:
@@ -291,6 +296,23 @@ async def test_openai_invalid_tool_json_goes_back_as_an_error(provider, monkeypa
     turn, _ = await answer(DirectEngine('openai:gpt-5', base_url=url))
     assert 'INVALID_JSON' in fake.requests[1]['messages'][-1]['content']
     assert turn.status == 'done'
+
+
+@pytest.mark.parametrize('status, body, expected', [
+    (503, {'error': {'message': 'overloaded secret', 'type': 'server_error'}}, 'busy right now'),
+    (429, {'error': {'message': 'slow down secret', 'type': 'requests', 'code': 'rate_limit_exceeded'}},
+     'rate limiting'),
+    (429, {'error': {'message': 'quota secret', 'type': 'insufficient_quota', 'code': 'insufficient_quota'}},
+     'usage limit has been reached'),
+])
+@pytest.mark.allow_error_logs
+async def test_openai_errors_become_safe_messages(provider, monkeypatch, status, body, expected):
+    fake, url = provider
+    monkeypatch.setenv('OPENAI_API_KEY', 'test-key')
+    fake.responses = [(status, body)] * 3
+    turn, _ = await answer(DirectEngine('openai:gpt-5', base_url=url))
+    assert turn.status == 'error' and expected in turn.error
+    assert 'secret' not in turn.error and str(status) not in turn.error
 
 
 async def test_openai_without_a_key_says_what_to_do():
@@ -477,6 +499,8 @@ async def test_gemini_cut_off_tool_call_never_runs(provider, monkeypatch):
     (429, 'rate limiting'),
     (404, 'not found'),
     (400, 'returned an error (400)'),
+    (503, 'busy right now'),
+    (504, 'temporary problem'),
 ])
 @pytest.mark.allow_error_logs
 async def test_gemini_errors_become_safe_messages(provider, monkeypatch, status, expected):
@@ -488,6 +512,20 @@ async def test_gemini_errors_become_safe_messages(provider, monkeypatch, status,
     turn, _ = await answer(DirectEngine('gemini:gemini-flash-latest'))
     assert turn.status == 'error' and expected in turn.error
     assert 'secret' not in turn.error
+
+
+@pytest.mark.allow_error_logs
+async def test_gemini_daily_quota_says_the_limit_is_reached(provider, monkeypatch):
+    pytest.importorskip('google.genai')
+    fake, url = provider
+    monkeypatch.setenv('GOOGLE_GEMINI_BASE_URL', url)
+    monkeypatch.setenv('GEMINI_API_KEY', 'k')
+    quota = ('You exceeded your current quota. Quota exceeded for metric: '
+             'generativelanguage.googleapis.com/generate_content_free_tier_requests, '
+             'limit: 20, quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier')
+    fake.responses = [(429, {'error': {'code': 429, 'message': quota, 'status': 'RESOURCE_EXHAUSTED'}})] * 3
+    turn, _ = await answer(DirectEngine('gemini:gemini-flash-latest'))
+    assert turn.status == 'error' and 'usage limit has been reached' in turn.error
 
 
 async def test_gemini_without_a_key_says_what_to_do():

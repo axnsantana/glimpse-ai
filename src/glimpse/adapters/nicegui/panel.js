@@ -81,6 +81,7 @@ header h2 { margin: 0; flex: 1; font-size: 15px; font-weight: 600; }
 .meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--fg-soft); }
 .source { padding: 2px 8px; border: 1px solid var(--line); border-radius: 10px; color: var(--fg-soft); font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source:hover { background: var(--bg-hover); color: var(--fg); }
+.source:disabled { cursor: default; opacity: 0.7; background: none; }
 
 .question.agent { align-self: flex-start; background: var(--bg-soft); color: var(--fg-soft); font-size: 12.5px; border-radius: 12px; }
 .agent-dot { display: none; width: 8px; height: 8px; border-radius: 50%; background: #2f9e44; }
@@ -399,7 +400,7 @@ export default {
       const answer = nodes.answer;
       const details = nodes.details;
       answer.replaceChildren();
-      const sources = new Map(turn.sources.map((source) => [source.id, { ...source, turn: turn.id }]));
+      const sources = new Map(turn.sources.map((source) => [source.id, { ...source, turn: turn.id, restored: !!turn.restored }]));
       if (turn.blocks.length) {
         const body = make("div", "body");
         for (const block of turn.blocks) body.appendChild(this.renderBlock(block, sources));
@@ -416,8 +417,14 @@ export default {
         for (const source of sources.values()) {
           const chip = make("button", "source", source.label);
           chip.type = "button";
-          chip.title = `Show ${source.label} on the page`;
-          chip.addEventListener("click", () => this.reveal(source));
+          if (source.restored) {
+            // The page was reloaded since this answer, so the element it read may be gone.
+            chip.disabled = true;
+            chip.title = "From before the page was reloaded";
+          } else {
+            chip.title = `Show ${source.label} on the page`;
+            chip.addEventListener("click", () => this.reveal(source));
+          }
           meta.appendChild(chip);
         }
         answer.appendChild(meta);
@@ -652,7 +659,7 @@ export default {
           const source = sources.get(node.id);
           const chip = make("button", "ref", source ? source.label : node.id);
           chip.type = "button";
-          if (source) chip.addEventListener("click", () => this.reveal(source));
+          if (source && !source.restored) chip.addEventListener("click", () => this.reveal(source));
           return chip;
         }
         default:

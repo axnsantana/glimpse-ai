@@ -62,6 +62,7 @@ Under each answer, open **What the assistant saw**. It shows exactly what was se
 | `visibility=` | `"visible"` (the default) or `"reachable"`. See [visibility-policy.md](visibility-policy.md) |
 | `read_inactive_sections=False` | Send a summary of each inactive tab, carousel slide and collapsed expansion, instead of its content |
 | `suggestions=` | Starter questions shown in an empty conversation |
+| `keep_history=True` | Keep the conversation when the user reloads the page in the same browser tab, up to 20 questions or the number you pass. It stays in server memory for that tab |
 | `on_usage=`, `pricing=`, `max_session_tokens=`, `max_session_cost=` | Track and limit spending |
 | `system_prompt=` | Replaces the built-in system prompt exactly |
 | `push=False` | Overlay the page instead of making room for the panel |

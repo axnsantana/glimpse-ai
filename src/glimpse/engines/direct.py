@@ -181,6 +181,36 @@ def google_auth_error(error: BaseException) -> EngineError | None:
     return None
 
 
+RATE_LIMIT_MESSAGE = 'The model provider is rate limiting this app. Please try again shortly.'
+USAGE_LIMIT_MESSAGE = "The model's usage limit has been reached. Please try again later."
+BUSY_MESSAGE = 'The model is busy right now. Please try again in a moment.'
+PROVIDER_PROBLEM_MESSAGE = 'The model provider had a temporary problem. Please try again in a moment.'
+# 503 and Anthropic's 529 mean overloaded; 500, 502 and 504 are usually just as passing.
+BUSY_STATUSES = frozenset({503, 529})
+TEMPORARY_STATUSES = frozenset({500, 502, 504})
+# Words a provider uses when a 429 is a quota that will not come back in a minute: Gemini names
+# the quota (GenerateRequestsPerDay...), OpenAI says insufficient_quota when credit has run out.
+USAGE_LIMIT_MARKERS = ('perday', 'per day', 'daily', 'insufficient_quota')
+
+
+def status_error_message(code: int | None, detail: str = '') -> str:
+    """The message the panel shows for a provider's HTTP status, the same for every provider.
+
+    The status code and the provider's own words stay in the server log. ``detail`` is only read,
+    to tell a daily quota from a short rate limit, and never shown.
+    """
+    if code == 429:
+        lowered = detail.lower()
+        if any(marker in lowered for marker in USAGE_LIMIT_MARKERS):
+            return USAGE_LIMIT_MESSAGE
+        return RATE_LIMIT_MESSAGE
+    if code in BUSY_STATUSES:
+        return BUSY_MESSAGE
+    if code in TEMPORARY_STATUSES:
+        return PROVIDER_PROBLEM_MESSAGE
+    return f'The model provider returned an error ({code}).'
+
+
 def make_provider(
     model: str | None,
     *,
