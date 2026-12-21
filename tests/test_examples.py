@@ -609,7 +609,7 @@ async def test_16_runs_on_neuralwatt_through_litellm_and_offers_the_map_image(op
 
     from .test_adk import ScriptedLlm, text_reply
 
-    # litellm is not a dependency, so ADK's LiteLlm class is replaced by one that records its arguments.
+    # A class that records its arguments, and answers without a server. test_providers.py runs the real one.
     made = []
 
     class LiteLlm(ScriptedLlm):

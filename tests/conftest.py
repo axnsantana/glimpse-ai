@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import os
 from collections.abc import AsyncIterator, Callable
 from importlib.metadata import version
 from pathlib import Path
@@ -15,6 +16,9 @@ from .helpers import EXAMPLES
 # NiceGUI 4 tests with httpx2 and 3.19 with httpx. Both have the same API, and each is a dependency of the
 # NiceGUI it belongs to, so the one imported here is always installed.
 http = importlib.import_module('httpx2' if int(version('nicegui').split('.')[0]) >= 4 else 'httpx')
+
+# LiteLLM downloads a price list when it is imported, unless told to use its own copy. Tests stay off the network.
+os.environ['LITELLM_LOCAL_MODEL_COST_MAP'] = 'True'
 
 CREDENTIAL_VARIABLES = (
     'NEURALWATT_API_KEY', 'GLIMPSE_SPECIALIST_MODEL',

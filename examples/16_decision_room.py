@@ -4,7 +4,7 @@ and applies it once the user approves.
     pip install "glimpse-ai[adk,anthropic]"      # or [adk,gemini], or [adk,vertex]
     ANTHROPIC_API_KEY=... python examples/16_decision_room.py
 
-    pip install "glimpse-ai[adk]" litellm          # or open models on Neuralwatt
+    pip install "glimpse-ai[litellm]"            # or open models on Neuralwatt
     NEURALWATT_API_KEY=... python examples/16_decision_room.py
 
 The page is a supply control tower for bottled water in Spain. A storm is about to close roads on
@@ -385,7 +385,7 @@ def control_tower() -> None:
                                        answer_from=['decision_lead'])
         except ImportError:
             ui.notify('This demo needs Google ADK: pip install "glimpse-ai[adk,anthropic]", '
-                      'or "glimpse-ai[adk]" litellm for Neuralwatt', type='warning')
+                      'or "glimpse-ai[litellm]" for Neuralwatt', type='warning')
     if engine == 'offline':
         ui.label('The agents are off: set ANTHROPIC_API_KEY, GEMINI_API_KEY, GOOGLE_CLOUD_PROJECT or '
                  'NEURALWATT_API_KEY, and install google-adk. The panel answers from simple rules until '
