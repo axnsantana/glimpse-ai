@@ -56,6 +56,7 @@ def attach(
     title: str = 'Assistant',
     suggestions: Collection[str] = (),
     width: int = 400,
+    resizable: bool = True,
     push: bool = True,
     open: bool = False,
     inspector: bool | str = True,
@@ -118,7 +119,9 @@ def attach(
         Needs pip install "glimpse-ai[otel]", and a TracerProvider that your app configures
     :param title: panel title
     :param suggestions: starter questions for an empty conversation
-    :param width: panel width in pixels
+    :param width: starting panel width in pixels
+    :param resizable: let the user drag the panel's left edge to change its width. The browser remembers the width,
+        and a double-click on the edge goes back to width
     :param push: make room for the panel instead of covering the page
     :param open: start with the panel open
     :param inspector: show "What the assistant saw". "full" also shows the system prompt and developer context
@@ -191,7 +194,8 @@ def attach(
         kept = keep_history
     else:
         raise ValueError(f'keep_history must be True, False or a number of questions, got {keep_history!r}.')
-    options = {'title': title, 'suggestions': tuple(suggestions), 'width': width, 'push': push, 'open': open,
+    options = {'title': title, 'suggestions': tuple(suggestions), 'width': width, 'resizable': resizable, 'push': push,
+               'open': open,
                'inspector': inspector, 'agents': agents, 'chat': chat,
                'keep_history': kept}
 

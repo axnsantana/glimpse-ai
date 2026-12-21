@@ -24,7 +24,7 @@ from typing import Any, Literal
 
 LEVELS = ('view', 'change', 'consequential')
 BUILTIN_VIEW_ACTIONS = ('filter_table', 'sort_table', 'clear_table_filters', 'zoom_chart', 'set_series_visible',
-                        'open_section')
+                        'zoom_map', 'open_section')
 """The view actions an adapter offers with view_actions=True. The NiceGUI adapter builds them per page."""
 Level = Literal['view', 'change', 'consequential']
 

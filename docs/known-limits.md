@@ -74,4 +74,4 @@ The tests pass on Python 3.11, but stopping the server at the moment an answer f
 
 ## Not in this version
 
-Actions in the council engine, built-in view actions for `ui.table` and Plotly zoom (see [actions.md](actions.md)), a second framework, a second agent framework besides ADK, an AG-UI inbound adapter, and a stdio bridge for MCP clients that cannot speak HTTP. See [requirements-status.md](requirements-status.md).
+Actions in the council engine, built-in view actions for `ui.table` (see [actions.md](actions.md)), a second framework, a second agent framework besides ADK, an AG-UI inbound adapter, and a stdio bridge for MCP clients that cannot speak HTTP. See [requirements-status.md](requirements-status.md).

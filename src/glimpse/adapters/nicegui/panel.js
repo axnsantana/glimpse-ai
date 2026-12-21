@@ -32,6 +32,11 @@ button:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2
   flex-direction: column; background: var(--bg); border-left: 1px solid var(--line);
   box-shadow: -4px 0 18px rgba(0,0,0,.08); }
 .panel[hidden], .launcher[hidden] { display: none; }
+.grip { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: ew-resize; touch-action: none; z-index: 1; }
+.grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; }
+.grip:hover::after, .grip:focus-visible::after, .grip.dragging::after { background: var(--accent); }
+.grip:focus-visible { outline: none; }
+.root.resizing { user-select: none; cursor: ew-resize; }
 
 header { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); }
 header h2 { margin: 0; flex: 1; font-size: 15px; font-weight: 600; }
@@ -129,7 +134,7 @@ textarea { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 
 .send { height: 38px; padding: 0 14px; border-radius: 8px; background: var(--accent); color: var(--accent-fg); font-weight: 600; }
 .send:hover { filter: brightness(1.08); }
 .send.stop { background: var(--bg-hover); color: var(--fg); }
-@media (max-width: 640px) { .panel { width: 100vw; } }
+@media (max-width: 640px) { .panel { width: 100vw; } .grip { display: none; } }
 `;
 
 // Only applies while the panel is open with push on. It only moves the page's edge.
@@ -139,6 +144,11 @@ body.glimpse-open .q-header, body.glimpse-open .q-footer { right: var(--glimpse-
 body.glimpse-open .q-drawer--right { right: var(--glimpse-width) !important; }
 @media (max-width: 640px) { body.glimpse-open { padding-right: 0 !important; } }
 `;
+
+const WIDTH_KEY = "glimpse-panel-width";
+const MIN_WIDTH = 320;
+const MAX_SHARE = 0.7;
+const WIDTH_STEP = 24;
 
 const SAFE_IMAGE = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
 
@@ -170,6 +180,7 @@ export default {
       window.removeEventListener("focus", this.onFocus);
       document.removeEventListener("visibilitychange", this.onFocus);
     }
+    if (this.onWindowResize) window.removeEventListener("resize", this.onWindowResize);
     this.setPushed(false);
     this.themeObserver?.disconnect();
     this.host?.remove();
@@ -184,8 +195,14 @@ export default {
       const shadow = this.host.attachShadow({ mode: "open" });
       shadow.appendChild(make("style", "", STYLE));
       this.root = make("div", "root");
-      this.root.style.setProperty("--width", `${config.width}px`);
       shadow.appendChild(this.root);
+      this.wanted = config.width;
+      if (config.resizable !== false) {
+        const saved = Number(this.readSavedWidth());
+        if (saved > 0) this.wanted = saved;
+      }
+      this.width = this.clampWidth(this.wanted);
+      this.root.style.setProperty("--width", `${this.width}px`);
 
       this.launcher = make("button", "launcher", `Ask`);
       this.launcher.type = "button";
@@ -196,6 +213,7 @@ export default {
       this.panel = make("section", "panel");
       this.panel.setAttribute("aria-label", config.title);
       this.root.appendChild(this.panel);
+      if (config.resizable !== false) this.buildGrip();
 
       const header = make("header");
       header.appendChild(make("h2", "", config.title));
@@ -284,6 +302,85 @@ export default {
       this.follow = true;
       this.$emit("glimpse_send", { text });
     },
+    buildGrip() {
+      // A handle on the panel's left edge: drag it, use the arrow keys on it, or double-click it to reset.
+      const grip = make("div", "grip");
+      grip.tabIndex = 0;
+      grip.title = "Drag to resize. Double-click to reset.";
+      grip.setAttribute("role", "separator");
+      grip.setAttribute("aria-orientation", "vertical");
+      grip.setAttribute("aria-label", "Resize the panel");
+      grip.setAttribute("aria-valuemin", String(Math.min(MIN_WIDTH, this.config.width)));
+      this.grip = grip;
+      this.updateGrip();
+      grip.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        grip.setPointerCapture(event.pointerId);
+        grip.classList.add("dragging");
+        this.root.classList.add("resizing");
+        const startX = event.clientX;
+        const startWidth = this.width;
+        const move = (e) => this.setWidth(startWidth + startX - e.clientX, false);
+        const stop = () => {
+          grip.removeEventListener("pointermove", move);
+          grip.removeEventListener("pointerup", stop);
+          grip.removeEventListener("pointercancel", stop);
+          grip.classList.remove("dragging");
+          this.root.classList.remove("resizing");
+          this.setWidth(this.width, true);
+        };
+        grip.addEventListener("pointermove", move);
+        grip.addEventListener("pointerup", stop);
+        grip.addEventListener("pointercancel", stop);
+      });
+      grip.addEventListener("dblclick", () => {
+        try { localStorage.removeItem(WIDTH_KEY); } catch (e) { /* storage may be off */ }
+        this.setWidth(this.config.width, true, false);
+      });
+      grip.addEventListener("keydown", (event) => {
+        const step = event.key === "ArrowLeft" ? WIDTH_STEP : event.key === "ArrowRight" ? -WIDTH_STEP : 0;
+        if (!step) return;
+        event.preventDefault();
+        this.setWidth(this.width + step, true);
+      });
+      // A smaller window narrows the panel, and a larger one gives the chosen width back.
+      this.onWindowResize = () => {
+        if (this.clampWidth(this.wanted) !== this.width) this.applyWidth();
+      };
+      window.addEventListener("resize", this.onWindowResize);
+      this.panel.appendChild(grip);
+    },
+    clampWidth(width) {
+      // An app may ask for a narrower panel than MIN_WIDTH. Dragging never goes below what it asked for.
+      const least = Math.min(MIN_WIDTH, this.config.width);
+      const most = Math.max(least, Math.floor(window.innerWidth * MAX_SHARE));
+      return Math.round(Math.min(most, Math.max(least, Number(width) || least)));
+    },
+    readSavedWidth() {
+      try { return localStorage.getItem(WIDTH_KEY); } catch (e) { return null; }
+    },
+    applyWidth() {
+      this.width = this.clampWidth(this.wanted);
+      this.root.style.setProperty("--width", `${this.width}px`);
+      document.body.style.setProperty("--glimpse-width", `${this.width}px`);
+      this.updateGrip();
+    },
+    setWidth(width, done, save = true) {
+      this.wanted = this.clampWidth(width);
+      this.applyWidth();
+      if (!done) return;
+      if (save) {
+        try { localStorage.setItem(WIDTH_KEY, String(this.width)); } catch (e) { /* storage may be off */ }
+      }
+      // Charts and grids re-measure themselves on this.
+      if (document.body.classList.contains("glimpse-open")) window.dispatchEvent(new Event("resize"));
+    },
+    updateGrip() {
+      if (!this.grip) return;
+      this.grip.setAttribute("aria-valuenow", String(this.width));
+      this.grip.setAttribute("aria-valuemax", String(this.clampWidth(Infinity)));
+    },
     setOpen(open) {
       this.panel.hidden = !open;
       this.launcher.hidden = open;
@@ -342,7 +439,7 @@ export default {
         style.id = "glimpse-push-style";
         document.head.appendChild(style);
       }
-      document.body.style.setProperty("--glimpse-width", `${this.config.width}px`);
+      document.body.style.setProperty("--glimpse-width", `${this.width}px`);
       document.body.classList.toggle("glimpse-open", pushed);
       // Charts and grids re-measure themselves on this.
       window.dispatchEvent(new Event("resize"));

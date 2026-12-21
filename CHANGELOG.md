@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Resize the panel.** The user can drag the panel's left edge to make it wider or narrower, or use the arrow keys on it. The browser remembers the width, a double-click on the edge goes back to `width=`, and the panel never takes more than 70% of the window. `attach(resizable=False)` turns this off.
+- **Move a map.** A new built-in view action, `zoom_map`, centres a `ui.leaflet` map on a latitude and longitude at a zoom level, with Undo. The page state now says where each map is centred and how far it is zoomed.
+- **Zoom any chart, by its labels.** `zoom_chart` now works on every `ui.echart` with a horizontal axis and on `ui.plotly`, not only on ECharts charts with a `dataZoom`. It takes a range of axis labels, dates or numbers, such as "Mon 21 Dec" to "Wed 23 Dec", as well as percentages. A chart without a `dataZoom` gets a hidden one for the zoom, which the mouse wheel and dragging do not move, and Undo removes it.
 - **Images reach ADK agents.** With `screenshots=`, an ADK agent's `look_at` call now gets the image in the function response, as the direct engine does, instead of a note that it could not be sent. ADK has carried images in tool results since 2.14, the lowest version Glimpse supports. `look_at` is offered when every `LlmAgent` in your agent names a Claude or Gemini model, or when you pass `vision=True`. Images count toward the budget at the rule of the dearest model in the team.
 - **Example 16, a decision room.** Three specialist ADK agents read a map, charts and tables in parallel, and a decision lead recommends a stock transfer and schedules it after the user approves it on a card, with Undo. The specialists can read the page but not act on it. It also runs on open models from Neuralwatt, with `NEURALWATT_API_KEY` and `pip install "glimpse-ai[litellm]"`.
 - **`glimpse-ai[litellm]`** installs ADK with LiteLlm, for ADK agents on models behind any OpenAI-compatible API.

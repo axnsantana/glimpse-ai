@@ -41,8 +41,9 @@ With `view_actions=True`, the assistant can change what the user sees on the wid
 | `filter_table` | `ui.aggrid` columns with a filter | Adds a filter: `equals`, `not_equals` and `contains` on text filters, and `equals`, `not_equals`, `gt`, `gte`, `lt` and `lte` on `agNumberColumnFilter` columns. Filters already on the grid stay |
 | `sort_table` | `ui.aggrid` | Sorts by one column |
 | `clear_table_filters` | `ui.aggrid` | Removes every filter |
-| `zoom_chart` | `ui.echart` with a `dataZoom` | Zooms the horizontal axis, in percent |
+| `zoom_chart` | `ui.echart` with a horizontal axis, and `ui.plotly` | Zooms the horizontal axis to a range of labels, dates or numbers, such as `"Mon 21 Dec"` to `"Wed 23 Dec"`, or to percentages of it. A chart without a `dataZoom` gets a hidden one for this, which the mouse wheel and dragging do not move, and Undo removes it |
 | `set_series_visible` | `ui.echart` and `ui.plotly` | Shows or hides one series |
+| `zoom_map` | `ui.leaflet` | Centres the map on a latitude and longitude, such as a city's, at a zoom level. The page state tells the model where each map is centred and how far it is zoomed |
 | `open_section` | Anything on an inactive tab, slide or collapsed section | Opens it, as clicking its source does |
 
 Pass a list, such as `view_actions=['filter_table', 'zoom_chart']`, to offer only some. They run at once, because they only change the view, and each one has an **Undo** button under the answer, which puts back exactly what was there before.
