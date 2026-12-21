@@ -140,8 +140,9 @@ def test_follow_up_chips_sit_under_the_latest_answer_and_ask_when_clicked(page, 
     first = chips.first.inner_text()
     page.screenshot(path=SHOTS / 'follow-ups.png')
     chips.first.click()
-    wait_until_idle(page)
     turns = page.locator('[data-glimpse=panel] .turn')
+    turns.nth(1).wait_for()
+    wait_until_idle(page)
     assert turns.count() == 2 and turns.last.locator('.question').inner_text() == first
     # Only the latest answer has chips, and none repeats the question just asked.
     assert turns.first.locator('.follow-up').count() == 0
