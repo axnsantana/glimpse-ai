@@ -68,6 +68,9 @@ def index() -> None:
         glimpse.describe(diagram, id='flow', screenshot=True)
     world = ui.leaflet(center=(40.4, -3.7), zoom=5).classes('w-80 h-60')
     world.marker(latlng=(40.4, -3.7))
+    # An area east of the marker. Leaflet draws it in an SVG that it moves with a CSS transform.
+    world.generic_layer(name='polygon', args=[[(41.4, 0.0), (41.4, 2.0), (39.4, 2.0), (39.4, 0.0)],
+                                              {'color': '#00ffff', 'fillColor': '#00ffff', 'fillOpacity': 1}])
     glimpse.describe(world, id='world')
     private = ui.image(f'data:image/png;base64,{base64.b64encode(RED_PNG).decode()}').classes('w-10 h-10')
     glimpse.describe(private, id='private-photo', screenshot=False)
