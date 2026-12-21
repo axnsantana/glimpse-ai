@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-21)
 
 - **Follow-up questions.** After each answer, the panel shows up to 3 questions the user might ask next, as buttons like the starter questions of an empty chat. A click asks the question. Only the latest answer has them, and they go away when the next question starts. The model writes them at the end of its answer, in a `<follow_ups>` block that Glimpse takes out before the answer reaches the browser or the history, so they cost a few output tokens and no extra request. On by default: `attach(follow_ups=5)` asks for more, `follow_ups=False` turns them off. With your own `system_prompt=`, add `glimpse.follow_up_rules()` to it to keep them. A custom engine can send its own with `Custom(glimpse.FOLLOW_UPS_EVENT, [...])`. With an ADK agent team and `answer_from=`, only the agents that answer are asked for them. The offline demo engine suggests questions its rules can answer.
 - **Resize the panel.** The user can drag the panel's left edge to make it wider or narrower, or use the arrow keys on it. The browser remembers the width, a double-click on the edge goes back to `width=`, and the panel never takes more than 70% of the window. `attach(resizable=False)` turns this off.
