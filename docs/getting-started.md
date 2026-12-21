@@ -5,7 +5,7 @@ Glimpse adds an assistant in a side panel to a NiceGUI app. It answers questions
 ## Install
 
 ```bash
-pip install "glimpse-ai[anthropic]"    # or [vertex] for Vertex AI, [gemini], [openai] for OpenAI and local models, [adk]
+pip install "glimpse-ai[anthropic]"    # or [vertex] for Vertex AI, [gemini], [openai] for OpenAI and local models, [adk], [litellm] for ADK on OpenAI-compatible APIs
 pip install "glimpse-ai[otel]"         # optional: OpenTelemetry traces and metrics
 pip install "glimpse-ai[mcp]"          # optional: let agents such as Claude Code use your pages
 ```

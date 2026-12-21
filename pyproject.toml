@@ -34,11 +34,17 @@ gemini = ["google-genai>=2.34,<3"]
 otel = ["opentelemetry-api>=1.30"]
 mcp = ["mcp>=2.4,<3"]
 adk = ["google-adk>=2.14,<3"]
+# ADK with LiteLlm, for models on any OpenAI-compatible API, such as Neuralwatt. 1.84 is past the compromised
+# 1.82.7 and 1.82.8. ADK's own "extensions" extra caps litellm below 1.106.3, which needs openai<3.
+# This range is wider, so that it also installs next to glimpse-ai[openai]. Older LiteLLM versions
+# import mcp without declaring it.
+litellm = ["google-adk>=2.14,<3", "litellm>=1.84,<2", "mcp>=2.4,<3"]
 dev = [
     "ag-ui-protocol>=1.0",
     "anthropic[vertex]>=2.3,<3",
     "google-adk>=2.14,<3",
     "google-genai>=2.34,<3",
+    "litellm>=1.84,<2",
     "matplotlib",
     "mcp>=2.4,<3",
     "numpy",

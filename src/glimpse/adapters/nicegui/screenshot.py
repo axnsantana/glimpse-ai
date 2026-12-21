@@ -105,6 +105,9 @@ const svgImage = (svg, rect) => new Promise((resolve) => {
   copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   copy.setAttribute('width', rect.width);
   copy.setAttribute('height', rect.height);
+  // rect is where the SVG is after its CSS transform, so the copy must not apply it again. Leaflet moves its
+  // shapes layer this way: with the transform kept, a map's areas and routes were drawn away from their place.
+  copy.style.transform = 'none';
   // HTML inside an SVG taints the canvas, so labels drawn as HTML, as Mermaid's are, become plain SVG text.
   const originals = svg.querySelectorAll('foreignObject');
   copy.querySelectorAll('foreignObject').forEach((node, index) => {

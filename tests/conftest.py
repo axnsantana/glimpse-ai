@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import os
 from collections.abc import AsyncIterator, Callable
 from importlib.metadata import version
 from pathlib import Path
@@ -16,7 +17,11 @@ from .helpers import EXAMPLES
 # NiceGUI it belongs to, so the one imported here is always installed.
 http = importlib.import_module('httpx2' if int(version('nicegui').split('.')[0]) >= 4 else 'httpx')
 
+# LiteLLM downloads a price list when it is imported, unless told to use its own copy. Tests stay off the network.
+os.environ['LITELLM_LOCAL_MODEL_COST_MAP'] = 'True'
+
 CREDENTIAL_VARIABLES = (
+    'NEURALWATT_API_KEY', 'GLIMPSE_SPECIALIST_MODEL',
     'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'GLIMPSE_MODEL',
     'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_GENAI_USE_ENTERPRISE',
     'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GCLOUD_PROJECT', 'ANTHROPIC_VERTEX_PROJECT_ID', 'CLOUD_ML_REGION',

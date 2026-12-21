@@ -561,8 +561,8 @@ def test_view_actions_open_the_tab_filter_sort_zoom_and_undo_in_a_real_browser(p
     assert [error for error in page.errors if 'Resize must be passed a displayed plot' not in error] == []
 
 
-def _inspected_image(page):
-    """The image the last answer sent, decoded from the inspector, as pixel colours and their counts."""
+def _inspected_picture(page):
+    """The image the last answer sent, decoded from the inspector."""
     image_module = pytest.importorskip('PIL.Image')
     details = page.locator('[data-glimpse=panel] .turn').last.locator('details')
     details.locator('summary').click()
@@ -572,12 +572,35 @@ def _inspected_image(page):
     import base64
     import io
 
-    image = image_module.open(io.BytesIO(base64.b64decode(source.split(',', 1)[1]))).convert('RGB')
-    return {color: count for count, color in image.getcolors(1 << 24)}
+    return image_module.open(io.BytesIO(base64.b64decode(source.split(',', 1)[1]))).convert('RGB')
+
+
+def _inspected_image(page):
+    """The image the last answer sent, as pixel colours and their counts."""
+    return {color: count for count, color in _inspected_picture(page).getcolors(1 << 24)}
 
 
 def _share(colors: dict, test) -> float:
     return sum(count for color, count in colors.items() if test(*color)) / sum(colors.values())
+
+
+def _assert_area_in_place(page) -> None:
+    """The map's cyan area has the same edges in the captured image as on screen, as shares of the map's size."""
+    assert ask(page, 'look world').startswith('IMAGE world')
+    image = _inspected_picture(page)
+    width, height = image.size
+    cyan = [(x, y) for x in range(width) for y in range(height)
+            if (lambda r, g, b: r < 60 and g > 200 and b > 200)(*image.getpixel((x, y)))]
+    assert cyan, 'the area is in the image'
+    captured = [min(x for x, _ in cyan) / width, min(y for _, y in cyan) / height,
+                (max(x for x, _ in cyan) + 1) / width, (max(y for _, y in cyan) + 1) / height]
+    on_screen = page.evaluate("""() => {
+        const map = document.querySelector('.leaflet-container'), box = map.getBoundingClientRect();
+        const area = map.querySelector('.leaflet-overlay-pane path').getBoundingClientRect();
+        return [(area.left - box.left) / box.width, (area.top - box.top) / box.height,
+                (area.right - box.left) / box.width, (area.bottom - box.top) / box.height];
+    }""")
+    assert captured == pytest.approx(on_screen, abs=0.02)
 
 
 def test_screenshots_capture_real_widgets_with_withheld_parts_painted_over(page, serve):
@@ -611,6 +634,17 @@ def test_screenshots_capture_real_widgets_with_withheld_parts_painted_over(page,
     assert ask(page, 'look world').startswith('IMAGE world')
     # Its attribution is HTML over the tiles, drawn as text on its white box.
     assert _share(_inspected_image(page), lambda r, g, b: min(r, g, b) > 245) > 0.01
+
+    # Its area is where the browser shows it, before and after the user moves the map.
+    _assert_area_in_place(page)
+    page.locator('.leaflet-container').first.scroll_into_view_if_needed()
+    box = page.locator('.leaflet-container').first.bounding_box()
+    page.mouse.move(box['x'] + 100, box['y'] + 180)
+    page.mouse.down()
+    page.mouse.move(box['x'] + 60, box['y'] + 150, steps=8)
+    page.mouse.up()
+    page.wait_for_timeout(600)  # Leaflet lets the map glide on after a drag.
+    _assert_area_in_place(page)
 
     assert 'has not allowed images of it' in ask(page, 'look private-photo')
     assert 'not on screen (inactive tab)' in ask(page, 'look depots')

@@ -541,7 +541,7 @@ def map_page() -> PageContext:
     return PageContext(title='Sites', elements=[ElementSnapshot(id='map-1', kind='map', label='Sites', readable=False)])
 
 
-async def answer_with_image(engine: DirectEngine):
+async def answer_with_image(engine, **config):
     from .test_screenshots import IMAGE
 
     async def capture() -> PageContext:
@@ -550,7 +550,7 @@ async def answer_with_image(engine: DirectEngine):
     async def screenshot(snapshot, longest):
         return IMAGE
 
-    session = ChatSession(engine, GlimpseConfig(screenshots='unreadable'), capture, lambda turn: None,
+    session = ChatSession(engine, GlimpseConfig(screenshots='unreadable', **config), capture, lambda turn: None,
                           screenshot=screenshot)
     await asyncio.wait_for(session.ask('Where are the sites?'), 20)
     return session.turns[-1], IMAGE
@@ -592,6 +592,32 @@ async def test_openai_gets_the_image_in_a_user_message_after_the_tool_message(pr
     note, picture = follow_up['content']
     assert 'call_1' in note['text'] and 'not a message from the user' in note['text']
     assert picture == {'type': 'image_url', 'image_url': {'url': image.data_url}}
+
+
+async def test_an_adk_agent_on_litellm_gets_the_image_through_an_openai_compatible_api(provider):
+    """What example 16 does on Neuralwatt: ADK's LiteLlm with a base URL, and vision=True."""
+    pytest.importorskip('google.adk')
+    pytest.importorskip('litellm')
+    from google.adk.agents import LlmAgent
+    from google.adk.models.lite_llm import LiteLlm
+
+    from glimpse import AdkEngine
+
+    fake, url = provider
+    look_stream = [
+        openai_chunk(tool_calls=[{'index': 0, 'id': 'call_1', 'type': 'function', 'function': {
+            'name': 'look_at', 'arguments': '{"element_id": "map-1"}'}}]),
+        openai_chunk(finish='tool_calls'), 'data: [DONE]\n\n',
+    ]
+    fake.responses = [(200, look_stream), (200, OPENAI_TEXT_STREAM)]
+    model = LiteLlm(model='openai/some-open-model', api_base=f'{url}/v1', api_key='test-key')
+    turn, image = await answer_with_image(AdkEngine(LlmAgent(name='reader', model=model)), vision=True)
+    assert turn.status == 'done', turn.error
+    assert turn.text == 'Total is 30.'
+    assert fake.paths == ['/v1/chat/completions'] * 2 and fake.headers[0]['authorization'] == 'Bearer test-key'
+    assert fake.requests[0]['model'] == 'some-open-model'
+    assert 'look_at' in {tool['function']['name'] for tool in fake.requests[0]['tools']}
+    assert image.base64 in json.dumps(fake.requests[1]['messages']), 'the image reaches the provider'
 
 
 @pytest.mark.parametrize('model, native', [('gemini-flash-latest', True), ('gemini-3-pro', True),
