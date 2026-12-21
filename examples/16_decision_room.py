@@ -4,7 +4,7 @@ and applies it once the user approves.
     pip install "glimpse-ai[adk,anthropic]"      # or [adk,gemini], or [adk,vertex]
     ANTHROPIC_API_KEY=... python examples/16_decision_room.py
 
-    pip install "glimpse-ai[litellm]"            # or open models on Neuralwatt
+    pip install "glimpse-ai[litellm]"              # or open models on Neuralwatt
     NEURALWATT_API_KEY=... python examples/16_decision_room.py
 
 The page is a supply control tower for bottled water in Spain. A storm is about to close roads on
