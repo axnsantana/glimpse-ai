@@ -316,6 +316,46 @@ def test_panel_makes_room_for_a_host_right_drawer(page, serve):
     assert page.evaluate('document.body.style.paddingRight') == ''
 
 
+def test_the_user_drags_the_panel_wider_and_the_page_and_next_visit_follow(page, serve):
+    page.goto(serve('05'))
+    open_panel(page)
+    page.wait_for_timeout(300)
+    panel = page.locator('[data-glimpse=panel] .panel')
+    grip = page.locator('[data-glimpse=panel] .grip')
+    assert panel.bounding_box()['width'] == pytest.approx(400, abs=1)
+
+    box = grip.bounding_box()
+    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x - 150, y, steps=5)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    assert panel.bounding_box()['width'] == pytest.approx(550, abs=2)
+    drawer = page.locator('.q-drawer--right').bounding_box()
+    assert drawer['x'] + drawer['width'] <= panel.bounding_box()['x'] + 1, 'the page makes room for the wider panel'
+
+    # Never wider than 70% of the window, and the arrow keys work too.
+    page.mouse.move(x - 150, y)
+    page.mouse.down()
+    page.mouse.move(10, y, steps=5)
+    page.mouse.up()
+    assert panel.bounding_box()['width'] == pytest.approx(1440 * 0.7, abs=2)
+    grip.focus()
+    page.keyboard.press('ArrowRight')
+    assert panel.bounding_box()['width'] == pytest.approx(1440 * 0.7 - 24, abs=2)
+
+    # The browser remembers the width, and a double-click goes back to the app's width.
+    page.reload()
+    open_panel(page)
+    page.wait_for_timeout(300)
+    assert panel.bounding_box()['width'] == pytest.approx(1440 * 0.7 - 24, abs=2)
+    grip.dblclick()
+    page.wait_for_timeout(200)
+    assert panel.bounding_box()['width'] == pytest.approx(400, abs=1)
+    assert page.evaluate("localStorage.getItem('glimpse-panel-width')") is None
+
+
 def test_exfiltration_attempt_loads_nothing_and_renders_nothing_active(page, serve):
     url = serve('08')
     attempts = []
@@ -550,6 +590,38 @@ def test_view_actions_open_the_tab_filter_sort_zoom_and_undo_in_a_real_browser(p
     assert page.evaluate("() => document.querySelector('.js-plotly-plot').data[1].visible") == 'legendonly'
     _undo_last(page)
     page.wait_for_function("() => document.querySelector('.js-plotly-plot').data[1].visible === true")
+
+    # A chart without a zoom slider, zoomed by its axis labels.
+    stock = "getElement(document.querySelectorAll('.nicegui-echart')[1]).chart"
+    answer = ask(page, 'zoom_chart {"pick": 2, "from_value": "22 dec", "to_value": "Thu 24 Dec"}')
+    assert answer.startswith('Zoomed Stock from Tue 22 Dec to Thu 24 Dec'), answer
+    assert page.evaluate(f"() => {stock}.getOption().dataZoom[0].startValue") == 1
+    assert page.evaluate(f"() => {stock}.getOption().dataZoom[0].endValue") == 3
+    _undo_last(page)
+    page.wait_for_function(f"() => ({stock}.getOption().dataZoom || []).length === 0")
+    answer = ask(page, 'zoom_chart {"pick": 2, "from_value": "Dec", "to_value": "Sun 27 Dec"}')
+    assert answer.startswith('ERROR') and 'matches 7 labels' in answer, answer
+
+    # A Plotly chart with dates, zoomed by dates, then by percentages.
+    visits = "document.querySelectorAll('.js-plotly-plot')[1]"
+    answer = ask(page, 'zoom_chart {"pick": 3, "from_value": "2026-12-10", "to_value": "2026-12-20"}')
+    assert answer.startswith('Zoomed'), answer
+    assert page.evaluate(f"() => {visits}.layout.xaxis.range") == ['2026-12-10', '2026-12-20']
+    _undo_last(page)
+    page.wait_for_function(f"() => {visits}.layout.xaxis.autorange === true")
+
+    # The map moves to a place, the page state says where it is, and Undo moves it back.
+    answer = ask(page, 'zoom_map {"latitude": 41.65, "longitude": -0.88, "zoom": 10}')
+    assert answer.startswith('Moved Depots to 41.65, -0.88 at zoom 10'), answer
+    leaflet = "getElement(document.querySelector('.nicegui-leaflet')).map"
+    assert page.evaluate(f"() => {leaflet}.getZoom()") == 10
+    assert round(page.evaluate(f"() => {leaflet}.getCenter().lat"), 2) == 41.65
+    page.wait_for_function("() => JSON.parse(document.querySelector('.events').innerText).moveend >= 1")
+    _undo_last(page)
+    page.wait_for_function(f"() => {leaflet}.getZoom() === 5")
+    assert round(page.evaluate(f"() => {leaflet}.getCenter().lng"), 1) == -3.7
+    answer = ask(page, 'zoom_map {"latitude": 141, "longitude": 0}')
+    assert answer.startswith('ERROR'), answer
 
     answer = ask(page, 'open_section {}')
     assert answer.startswith('Opened'), answer

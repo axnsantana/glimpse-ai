@@ -13,6 +13,7 @@ import glimpse
 from glimpse.tools import ToolInputError
 
 REGIONS = ['EMEA', 'Americas', 'APAC']
+DAYS = ['Mon 21 Dec', 'Tue 22 Dec', 'Wed 23 Dec', 'Thu 24 Dec', 'Fri 25 Dec', 'Sat 26 Dec', 'Sun 27 Dec']
 
 
 async def scripted(messages, page):
@@ -32,7 +33,7 @@ async def scripted(messages, page):
 
 @ui.page('/')
 def page() -> None:
-    counts = {'filterChanged': 0, 'legendselectchanged': 0, 'datazoom': 0}
+    counts = {'filterChanged': 0, 'legendselectchanged': 0, 'datazoom': 0, 'moveend': 0}
     events = ui.label().classes('events')
 
     def count(name: str) -> None:
@@ -54,6 +55,16 @@ def page() -> None:
             }).classes('w-96 h-64')
             ui.plotly(go.Figure([go.Bar(name='North', x=['A', 'B'], y=[1, 2]),
                                  go.Bar(name='South', x=['A', 'B'], y=[3, 4])])).classes('w-96 h-64')
+            # No dataZoom: zoom_chart adds a hidden one, and Undo takes it away.
+            ui.echart({
+                'title': {'text': 'Stock'},
+                'xAxis': {'type': 'category', 'data': DAYS}, 'yAxis': {'type': 'value'},
+                'series': [{'name': 'Stock', 'type': 'line', 'data': list(range(7))}],
+            }).classes('w-96 h-64')
+            ui.plotly(go.Figure([go.Scatter(name='Visits', x=[f'2026-12-{day:02d}' for day in range(1, 31)],
+                                            y=list(range(30)))])).classes('w-96 h-64')
+            ui.label('Depots')
+            depots = ui.leaflet(center=(40.4, -3.7), zoom=5).classes('w-96 h-64')
         with ui.tab_panel(orders_tab):
             grid = ui.aggrid({'columnDefs': [{'field': 'order', 'headerName': 'Order'},
                                              {'field': 'region', 'headerName': 'Region', 'filter': True},
@@ -64,6 +75,7 @@ def page() -> None:
     grid.on('filterChanged', lambda: count('filterChanged'))
     trend.on('chart:legendselectchanged', lambda: count('legendselectchanged'))
     trend.on('chart:datazoom', lambda: count('datazoom'))
+    depots.on('map-moveend', lambda: count('moveend'))
     glimpse.attach(engine=scripted, view_actions=True, open=True)
 
 

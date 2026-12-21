@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import enum
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 from nicegui import ui
@@ -600,8 +600,33 @@ async def test_view_actions_are_offered_only_where_they_fit(user: User):
     panel = panel_of(user)
     await panel.ask('Q')
     await _until(lambda: seen)
-    assert set(seen) == {'filter_table', 'sort_table', 'clear_table_filters', 'set_series_visible', 'open_section'}, \
-        'no zoom_chart without a dataZoom'
+    assert set(seen) == {'filter_table', 'sort_table', 'clear_table_filters', 'zoom_chart', 'set_series_visible',
+                         'open_section'}, 'no zoom_map without a map, and zoom_chart needs no dataZoom'
+    assert seen['zoom_chart']['required'] == ['element_id'], 'labels or percentages, so none of them is required'
     tables = seen['filter_table']['properties']['element_id']['enum']
     assert len(tables) == 1, 'a withheld grid is not offered'
     assert seen['open_section']['properties']['element_id']['enum'] == [tables[0]], 'only what sits in a closed tab'
+
+
+async def test_maps_get_zoom_map_and_report_where_they_are(user: User):
+    """A map's layers are left to screenshots, but its centre and zoom are in the page state."""
+    seen: dict[str, Any] = {}
+
+    async def engine(messages, page):
+        seen['tools'] = {tool.name: tool.parameters for tool in page.tools if tool.level != 'read'}
+        seen['text'] = page.to_prompt()
+        yield 'ok'
+
+    @ui.page('/')
+    def page() -> None:
+        ui.label('Depots')
+        ui.leaflet(center=(40.4168, -3.7038), zoom=6)
+        ui.echart({'series': [{'name': 'Share', 'type': 'pie', 'data': [1, 2]}]})
+        glimpse.attach(engine=engine, view_actions=True, probe=False)
+
+    await user.open('/')
+    await panel_of(user).ask('Q')
+    await _until(lambda: seen)
+    assert set(seen['tools']) == {'zoom_map', 'set_series_visible'}, 'a pie has no axis to zoom'
+    assert seen['tools']['zoom_map']['required'] == ['element_id', 'latitude', 'longitude']
+    assert 'Applied state: center: {"lat": 40.4168, "lng": -3.7038}; zoom: 6' in seen['text']

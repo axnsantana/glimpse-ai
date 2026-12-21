@@ -68,7 +68,8 @@ Under each answer, open **What the assistant saw**. It shows exactly what was se
 | `on_usage=`, `pricing=`, `max_session_tokens=`, `max_session_cost=` | Track and limit spending |
 | `system_prompt=` | Replaces the built-in system prompt exactly |
 | `push=False` | Overlay the page instead of making room for the panel |
-| `view_actions=True` | Let the assistant filter and sort grids, zoom charts and open tabs, each with Undo ([actions.md](actions.md)) |
+| `width=` | The panel's starting width, 400 pixels by default. The user can drag its left edge to resize it, and the browser remembers the width. `resizable=False` turns that off |
+| `view_actions=True` | Let the assistant filter and sort grids, zoom charts, move maps and open tabs, each with Undo ([actions.md](actions.md)) |
 | `actions=` | Your own functions marked with `@glimpse.action`. Anything beyond a change to the view waits for the user to approve it ([actions.md](actions.md)) |
 | `screenshots=` | `"unreadable"` lets the assistant look at an image of a map, a 3D scene or another widget it cannot read as data ([screenshots.md](screenshots.md)) |
 | `telemetry=True` | OpenTelemetry traces and metrics, with no page text by default ([observability.md](observability.md)) |

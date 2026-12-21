@@ -223,6 +223,23 @@ def unreadable(kind: str) -> Callable[[Element, Any], ElementSnapshot | None]:
     return extract
 
 
+def leaflet_map(element: Element, walker: Any) -> ElementSnapshot | None:
+    """A map's layers are left to screenshots, but where it is centred and how far it is zoomed is view state."""
+    state: dict[str, Any] = {}
+    center = getattr(element, 'center', None)
+    if isinstance(center, dict):
+        center = (center.get('lat'), center.get('lng'))
+    try:
+        latitude, longitude = (float(value) for value in center)
+        state['center'] = {'lat': round(latitude, 4), 'lng': round(longitude, 4)}
+    except (TypeError, ValueError):
+        pass
+    zoom = getattr(element, 'zoom', None)
+    if isinstance(zoom, (int, float)) and not isinstance(zoom, bool):
+        state['zoom'] = zoom
+    return _snapshot(element, walker, 'map', label=nearby_label(element), readable=False, state=state)
+
+
 # Inputs: applied state, with sensitive values withheld (CAP-2, SEC-5).
 
 
@@ -582,7 +599,7 @@ REGISTRY: dict[str, Extractor] = {
     'Link': Extractor(link),
     'Image': Extractor(image),
     'InteractiveImage': Extractor(image),
-    'Leaflet': Extractor(unreadable('map')),
+    'Leaflet': Extractor(leaflet_map),
     'Scene': Extractor(unreadable('3d scene')),
     'Video': Extractor(unreadable('video')),
     'Audio': Extractor(unreadable('audio')),

@@ -1,4 +1,4 @@
-"""Built-in view actions: filter, sort and zoom what the user sees, and open sections (ACT-7).
+"""Built-in view actions: filter, sort and zoom what the user sees, move maps, and open sections (ACT-7).
 
 They only change presentation, so they run without asking, and each one offers Undo. They act on
 the elements of one capture, bound to its client, and only on elements that capture could read:
@@ -6,13 +6,18 @@ a withheld element or column is not offered. An element on a tab that was never 
 mounted in the browser, so its section is opened first, and the user sees that happen.
 
 The built-ins use the components' own APIs, so the browser events an app may listen for still fire:
-filterChanged and sortChanged for grids, and datazoom for charts. Showing or hiding an ECharts series
-fires legendselected or legendunselected, not the legendselectchanged that a click on the legend fires.
+filterChanged and sortChanged for grids, datazoom for charts, and moveend and zoomend for maps. Showing or
+hiding an ECharts series fires legendselected or legendunselected, not the legendselectchanged that a click on
+the legend fires.
+
+zoom_chart works on any ECharts chart with a horizontal axis. A chart without a dataZoom gets a hidden one
+for the zoom, which wheel and drag do not move, so the chart still behaves as the app made it. Undo takes it away.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from types import MappingProxyType
 from typing import Any
@@ -25,9 +30,16 @@ from ...page import ElementSnapshot, PageContext
 from . import _compat
 
 MOUNT_TIMEOUT = 2.0
+MIN_MAP_ZOOM, MAX_MAP_ZOOM = 0, 22
 MAX_CHOICES = 50
 """The most elements one built-in offers, so its schema stays small."""
 FILTER_OPS = ('equals', 'not_equals', 'contains', 'gt', 'gte', 'lt', 'lte')
+_NO_X_AXIS = frozenset({'pie', 'sunburst', 'treemap', 'icicle', 'funnelarea', 'indicator', 'table', 'sankey',
+                        'parcoords', 'parcats', 'scattergeo', 'choropleth', 'scatter3d', 'surface', 'mesh3d',
+                        'cone', 'streamtube', 'volume', 'isosurface', 'scatterpolar', 'scatterpolargl', 'barpolar',
+                        'scattermap', 'scattermapbox', 'choroplethmap', 'choroplethmapbox', 'densitymap',
+                        'densitymapbox', 'scatterternary', 'scattersmith', 'splom'})
+"""Plotly trace types drawn without a horizontal axis that zoom_chart could move."""
 _NUMBER_TYPES = MappingProxyType({'equals': 'equals', 'not_equals': 'notEqual', 'gt': 'greaterThan',
                                   'gte': 'greaterThanOrEqual', 'lt': 'lessThan', 'lte': 'lessThanOrEqual'})
 _TEXT_TYPES = MappingProxyType({'equals': 'equals', 'not_equals': 'notEqual', 'contains': 'contains'})
@@ -49,14 +61,123 @@ if (plot && plot.data) {
 return null;
 '''
 
+_LABEL_MATCH = r'''
+const norm = (v) => String(v).trim().toLowerCase();
+const pick = (labels, wanted, what) => {
+  const want = norm(wanted);
+  let found = labels.findIndex((label) => norm(label) === want);
+  if (found < 0) {
+    const close = labels.map((label, i) => [label, i]).filter(([label]) => norm(label).includes(want));
+    if (close.length === 1) found = close[0][1];
+    else if (close.length > 1) return {error: `${what} "${wanted}" matches ${close.length} labels: ` +
+                                              close.slice(0, 12).map(([l]) => l).join(', ')};
+  }
+  if (found < 0) return {error: `The axis has no label "${wanted}". Labels: ` + labels.slice(0, 24).join(', ') +
+                                (labels.length > 24 ? ', ...' : '')};
+  return {index: found};
+};
+'''
+
+_ZOOM_CHART = _LABEL_MATCH + r'''
+const element = getElement(%(id)d);
+const args = %(args)s;
+if (!element) return {error: 'The chart is not in the browser.'};
+const chart = element.chart;
+if (chart) {
+  const option = chart.getOption();
+  const axis = (option.xAxis || [])[0];
+  if (!axis) return {error: 'The chart has no horizontal axis to zoom.'};
+  const action = {type: 'dataZoom'};
+  let shown = null;
+  if (args.from !== null) {
+    let from = args.from, to = args.to;
+    if (axis.type === 'category' || (!axis.type && axis.data)) {
+      const labels = (axis.data || []).map((item) => item && typeof item === 'object' ? item.value : item);
+      const a = pick(labels, from, 'from'), b = pick(labels, to, 'to');
+      if (a.error) return a;
+      if (b.error) return b;
+      if (a.index > b.index) [a.index, b.index] = [b.index, a.index];
+      [from, to] = [a.index, b.index];
+      shown = [String(labels[from]), String(labels[to])];
+    } else {
+      shown = [String(from), String(to)];
+    }
+    Object.assign(action, {startValue: from, endValue: to});
+  } else {
+    Object.assign(action, {start: args.start, end: args.end});
+  }
+  const zoom = (option.dataZoom || [])[0];
+  const previous = zoom ? [zoom.start, zoom.end] : null;
+  if (!zoom) {
+    chart.setOption({dataZoom: [{type: 'inside', id: 'glimpse-zoom', xAxisIndex: 0, filterMode: 'none',
+                                 zoomOnMouseWheel: false, moveOnMouseMove: false, moveOnMouseWheel: false,
+                                 preventDefaultMouseMove: false}]});
+  }
+  chart.dispatchAction(action);
+  return {kind: 'echart', previous: previous, added: !zoom, shown: shown};
+}
+const plot = element.$el;
+if (!plot || !plot._fullLayout || !plot._fullLayout.xaxis) return {error: 'The chart did not answer in the browser.'};
+const full = plot._fullLayout.xaxis;
+const layout = plot.layout.xaxis || {};
+const previous = {range: layout.range ? layout.range.slice() : null, autorange: layout.autorange};
+let range, shown;
+if (full.type === 'category' || full.type === 'multicategory') {
+  const labels = (full._categories || []).map(String);
+  if (!labels.length) return {error: 'The chart has no categories to zoom to.'};
+  let a, b;
+  if (args.from !== null) {
+    const x = pick(labels, args.from, 'from'), y = pick(labels, args.to, 'to');
+    if (x.error) return x;
+    if (y.error) return y;
+    [a, b] = [Math.min(x.index, y.index), Math.max(x.index, y.index)];
+  } else {
+    a = Math.round(args.start / 100 * (labels.length - 1));
+    b = Math.round(args.end / 100 * (labels.length - 1));
+  }
+  range = [a - 0.5, b + 0.5];
+  shown = [labels[a], labels[b]];
+} else if (args.from !== null) {
+  range = [args.from, args.to];
+  shown = [String(args.from), String(args.to)];
+} else {
+  const date = full.type === 'date';
+  const xs = plot.data.flatMap((trace) => Array.from(trace.x || []))
+    .map((x) => date ? new Date(x).getTime() : Number(x)).filter((x) => Number.isFinite(x));
+  if (!xs.length) return {error: 'The chart has no data to zoom to.'};
+  const lo = Math.min(...xs), hi = Math.max(...xs);
+  const at = (p) => lo + (hi - lo) * p / 100;
+  range = [at(args.start), at(args.end)];
+  if (date) range = range.map((x) => new Date(x).toISOString());
+  shown = range.map(String);
+}
+Plotly.relayout(plot, {'xaxis.range': range});
+return {kind: 'plotly', previous: previous, shown: shown};
+'''
+
+_UNZOOM_CHART = r'''
+const element = getElement(%(id)d);
+const state = %(state)s;
+if (!element) return;
+if (state.kind === 'echart') {
+  if (state.added) element.chart.setOption({dataZoom: []}, {replaceMerge: ['dataZoom']});
+  else element.chart.dispatchAction({type: 'dataZoom', start: state.previous[0], end: state.previous[1]});
+} else {
+  const plot = element.$el;
+  const previous = state.previous;
+  Plotly.relayout(plot, previous.range && previous.autorange !== true
+    ? {'xaxis.range': previous.range} : {'xaxis.autorange': true});
+}
+'''
+
 
 def view_actions(client: Client, page: PageContext, allowed: Any) -> list[Action]:
     """The built-ins that make sense for this page, with element choices limited to what it holds."""
     wanted = set(BUILTIN_VIEW_ACTIONS if allowed is True else allowed or ())
     grids = {snapshot.id: snapshot for snapshot in page.elements if _is(client, snapshot, 'AgGrid') and snapshot.table}
-    echarts = {snapshot.id: snapshot for snapshot in page.elements if _is(client, snapshot, 'EChart')}
     charts = {snapshot.id: snapshot for snapshot in page.elements
               if (_is(client, snapshot, 'EChart') or _is(client, snapshot, 'Plotly')) and snapshot.series}
+    maps = {snapshot.id: snapshot for snapshot in page.elements if _is(client, snapshot, 'Leaflet')}
     sections = {snapshot.id: snapshot for snapshot in page.elements
                 if snapshot.reveal is not None and snapshot.hidden_reason}
     actions = []
@@ -66,15 +187,30 @@ def view_actions(client: Client, page: PageContext, allowed: Any) -> list[Action
         actions.append(_sort_table(client, grids))
     if grids and 'clear_table_filters' in wanted:
         actions.append(_clear_filters(client, grids))
-    zoomable = {key: value for key, value in echarts.items() if _element(client, value) is not None
-                and _element(client, value).options.get('dataZoom')}
+    zoomable = {key: value for key, value in charts.items() if _has_horizontal_axis(client, value)}
     if zoomable and 'zoom_chart' in wanted:
         actions.append(_zoom_chart(client, zoomable))
     if charts and 'set_series_visible' in wanted:
         actions.append(_series_visible(client, charts))
+    if maps and 'zoom_map' in wanted:
+        actions.append(_zoom_map(client, maps))
     if sections and 'open_section' in wanted:
         actions.append(_open_section(client, sections))
     return actions
+
+
+def _has_horizontal_axis(client: Client, snapshot: ElementSnapshot) -> bool:
+    """Plotly charts have an x axis unless every trace is a pie or the like. ECharts ones need an xAxis."""
+    element = _element(client, snapshot)
+    if element is None:
+        return False
+    if 'EChart' in _compat.class_names(element):
+        return bool(element.options.get('xAxis'))
+    figure = getattr(element, 'figure', None)
+    data = figure.get('data') if isinstance(figure, dict) else getattr(figure, 'data', None)
+    types = [(trace.get('type') if isinstance(trace, dict) else getattr(trace, 'type', None)) or 'scatter'
+             for trace in data or ()]
+    return any(str(kind) not in _NO_X_AXIS for kind in types)
 
 
 def _element(client: Client, snapshot: ElementSnapshot) -> Element | None:
@@ -270,27 +406,118 @@ async def _chart_state(client: Client, element: Element) -> dict[str, Any]:
 
 
 def _zoom_chart(client: Client, charts: dict[str, ElementSnapshot]) -> Action:
-    async def zoom_chart(element_id: str, start: float, end: float) -> Undoable:
-        if not 0 <= start < end <= 100:
-            raise ActionError('start and end are percentages of the axis, with 0 <= start < end <= 100.')
+    async def zoom_chart(element_id: str, start: float | None = None, end: float | None = None,
+                         from_value: str | float | None = None, to_value: str | float | None = None) -> Undoable:
         snapshot = charts[element_id]
+        by_value = from_value is not None or to_value is not None
+        if by_value:
+            if from_value is None or to_value is None:
+                raise ActionError('Give both from_value and to_value, or start and end as percentages.')
+        else:
+            start = 0 if start is None else start
+            end = 100 if end is None else end
+            if not 0 <= start < end <= 100:
+                raise ActionError('start and end are percentages of the axis, with 0 <= start < end <= 100.')
         element, close = await _mounted(client, snapshot)
-        previous = (await _chart_state(client, element)).get('zoom') or [0, 100]
-        await element.run_chart_method('dispatchAction', {'type': 'dataZoom', 'start': start, 'end': end})
+        arguments = {'start': start, 'end': end,
+                     'from': from_value if by_value else None, 'to': to_value if by_value else None}
+        result = await client.run_javascript(
+            _ZOOM_CHART % {'id': int(element.id), 'args': json.dumps(arguments, default=str)}, timeout=2.0)
+        if not isinstance(result, dict):
+            if close:
+                close()
+            raise ActionError('The chart did not answer in the browser.')
+        if result.get('error'):
+            if close:
+                close()
+            raise ActionError(str(result['error']))
+        state = {key: result.get(key) for key in ('kind', 'previous', 'added')}
 
         async def restore() -> None:
-            await element.run_chart_method('dispatchAction', {'type': 'dataZoom', 'start': previous[0],
-                                                              'end': previous[1]})
+            await client.run_javascript(_UNZOOM_CHART % {'id': int(element.id), 'state': json.dumps(state)},
+                                        timeout=2.0)
 
-        return Undoable(f'Zoomed {snapshot.label or element_id} to {start:g}% to {end:g}% of its axis.',
-                        _undo(restore, close))
+        shown = result.get('shown')
+        if isinstance(shown, list) and len(shown) == 2:
+            where = f'from {shown[0]} to {shown[1]}' if shown[0] != shown[1] else f'to {shown[0]}'
+        else:
+            where = f'to {start:g}% to {end:g}% of its axis'
+        return Undoable(f'Zoomed {snapshot.label or element_id} {where}.', _undo(restore, close))
 
-    return _action('zoom_chart', 'Zoom a chart the user sees to part of its horizontal axis, given as percentages. '
-                   'Use 0 and 100 to show all of it.', 'Zoom a chart', {
+    return _action('zoom_chart', 'Zoom a chart the user sees to part of its horizontal axis. Give from_value and '
+                   'to_value as axis labels, dates or numbers, such as "Mon 21 Dec" and "Wed 23 Dec", or start and '
+                   'end as percentages of the axis. Use start 0 and end 100 to show all of it.', 'Zoom a chart', {
                        'element_id': _choice(charts, 'chart'),
+                       'from_value': {'type': ['string', 'number'], 'title': 'from',
+                                      'description': 'First axis label, date or number to show.'},
+                       'to_value': {'type': ['string', 'number'], 'title': 'to',
+                                    'description': 'Last axis label, date or number to show.'},
                        'start': {'type': 'number', 'title': 'from %'},
                        'end': {'type': 'number', 'title': 'to %'},
-                   }, zoom_chart)
+                   }, zoom_chart, optional=('from_value', 'to_value', 'start', 'end'))
+
+
+def _zoom_map(client: Client, maps: dict[str, ElementSnapshot]) -> Action:
+    async def zoom_map(element_id: str, latitude: float, longitude: float, zoom: float | None = None) -> Undoable:
+        if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+            raise ActionError('latitude must be between -90 and 90, and longitude between -180 and 180.')
+        if zoom is not None and not MIN_MAP_ZOOM <= zoom <= MAX_MAP_ZOOM:
+            raise ActionError(f'zoom goes from {MIN_MAP_ZOOM} (the whole world) to {MAX_MAP_ZOOM} (a street).')
+        snapshot = maps[element_id]
+        element, close = await _mounted(client, snapshot)
+        center, previous_zoom = _map_view(element)
+        target_zoom = previous_zoom if zoom is None else zoom
+        await _set_map_view(element, (latitude, longitude), target_zoom)
+
+        async def restore() -> None:
+            await _set_map_view(element, center, previous_zoom)
+
+        where = f'{latitude:.4g}, {longitude:.4g}'
+        return Undoable(f'Moved {snapshot.label or element_id} to {where} at zoom {target_zoom:g}.',
+                        _undo(restore, close))
+
+    return _action('zoom_map', 'Centre a map the user sees on a place and zoom it. Give the latitude and longitude '
+                   'of the place, for example of a city, and a zoom from 1 (the whole world) to 18 (a street): '
+                   'about 6 shows a country, 10 a city. Leave zoom out to keep the current one.', 'Move a map', {
+                       'element_id': _choice(maps, 'map'),
+                       'latitude': {'type': 'number', 'title': 'latitude'},
+                       'longitude': {'type': 'number', 'title': 'longitude'},
+                       'zoom': {'type': 'number', 'title': 'zoom'},
+                   }, zoom_map, optional=('zoom',))
+
+
+def _map_view(element: Element) -> tuple[tuple[float, float], float]:
+    """Where the map is now, as the browser last reported it."""
+    center = getattr(element, 'center', None)
+    if isinstance(center, dict):
+        center = (center.get('lat'), center.get('lng'))
+    latitude, longitude = (float(value) for value in center)
+    return (latitude, longitude), float(getattr(element, 'zoom', 1))
+
+
+async def _set_map_view(element: Element, center: tuple[float, float], zoom: float) -> None:
+    """Move the map without animation, so the capture after the action shows it in place.
+
+    Not awaited: setView returns the map itself, which cannot be sent back. The map reports its new view with
+    moveend, which NiceGUI keeps in element.center and element.zoom, so that is what is waited for.
+    """
+    def there() -> bool:
+        try:
+            (latitude, longitude), now = _map_view(element)
+        except (TypeError, ValueError):
+            return False
+        # Leaflet rounds the view to whole pixels, so the centre it reports can be off by a pixel or so.
+        near = 2 * 360 / (256 * 2**zoom)
+        return abs(latitude - center[0]) < near and abs(longitude - center[1]) < near and abs(now - zoom) < 1e-6
+
+    if there():
+        return
+    element.run_map_method('setView', list(center), zoom, {'animate': False})
+    deadline = asyncio.get_running_loop().time() + MOUNT_TIMEOUT
+    while not there():
+        if asyncio.get_running_loop().time() > deadline:
+            raise ActionError('The map did not move in the browser in time.')
+        await asyncio.sleep(0.05)
 
 
 def _series_visible(client: Client, charts: dict[str, ElementSnapshot]) -> Action:
