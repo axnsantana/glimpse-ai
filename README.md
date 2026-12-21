@@ -78,6 +78,7 @@ Passing data to a chat function by hand works until users start filtering. Then 
 | **Acts when you allow it** | Optional: `view_actions=True` lets it filter, sort, zoom charts, move maps and open tabs, with Undo. Mark your own functions with `@glimpse.action`, and anything beyond a change to the view waits for the user to approve it. See [page actions](https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md) |
 | **Looks when you allow it** | Optional: `screenshots="unreadable"` lets it look at an image of a map, a 3D scene or another widget it cannot read as data, when a question needs it. See [screenshots](https://github.com/axnsantana/glimpse-ai/blob/main/docs/screenshots.md) |
 | **Open to your agents** | Optional: `mcp=True` lets Claude Code, Claude Desktop or Cursor use a page the user paired from the panel, with the same tools, approval cards and Undo. See [agents through MCP](https://github.com/axnsantana/glimpse-ai/blob/main/docs/mcp.md) |
+| **Suggests what to ask next** | Up to 3 follow-up questions as buttons under each answer, written in the same answer at no extra request. `follow_ups=False` turns them off. The user can also drag the panel wider, and the browser remembers it |
 | **Remembers when you allow it** | Optional: `keep_history=True` keeps the conversation when the user reloads the page in the same browser tab |
 | **Small** | NiceGUI is the only required dependency |
 

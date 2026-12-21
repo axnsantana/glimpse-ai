@@ -300,6 +300,7 @@ glimpse.attach(<span class="hl">engine=my_engine</span>)</pre>
     <h2>It shows its work</h2>
     <p>Under every answer, “What the assistant saw” opens exactly what was sent and how much of the budget it used. Context that silently never arrives is a common complaint about tools like this, and this is how you catch it.</p>
     <p>Sources sit under each answer. Click one and the page scrolls to that chart or table. The panel itself lives in a Shadow DOM, so it survives hostile CSS and leaves your styles alone.</p>
+    <p>After each answer, up to three follow-up questions appear as buttons, written in the same answer so they cost no extra request. Users can drag the panel wider, and the browser remembers it.</p>
   </div>
   <figure class="shot"><a class="zoom" href="images/inspector.png"><img src="images/inspector.png" width="2160" height="1350" loading="lazy" alt="The assistant panel with 'What the assistant saw' open, showing the token budget and the page state that was sent."></a></figure>
 </section>
@@ -309,7 +310,7 @@ glimpse.attach(<span class="hl">engine=my_engine</span>)</pre>
   <h2>It can act, look and work with your agents, when you allow it</h2>
   <p>Each of these is off until you turn it on in <code>attach()</code>.</p>
   <dl class="engines">
-    <dt>Page actions</dt><dd><code>view_actions=True</code> lets the assistant filter and sort a grid, zoom a chart and open tabs, each with Undo. Mark your own functions with <code>@glimpse.action</code>, and anything beyond a change to the view waits for the user to click Allow. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md">Page actions</a></dd>
+    <dt>Page actions</dt><dd><code>view_actions=True</code> lets the assistant filter and sort a grid, zoom a chart by its labels or dates, move a map and open tabs, each with Undo. Mark your own functions with <code>@glimpse.action</code>, and anything beyond a change to the view waits for the user to click Allow. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md">Page actions</a></dd>
     <dt>Screenshots</dt><dd><code>screenshots="unreadable"</code> lets it look at an image of a map, a 3D scene or a matplotlib chart it cannot read as data, with withheld parts painted over. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/screenshots.md">Screenshots</a></dd>
     <dt>Your agents</dt><dd><code>mcp=True</code> lets Claude Code, Claude Desktop or Cursor use a tab the user paired from the panel, with the same tools, approval cards and Undo. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/mcp.md">Agents through MCP</a></dd>
     <dt>Telemetry</dt><dd><code>telemetry=True</code> sends one OpenTelemetry trace per question, plus metrics for tokens, cost and durations, with no page text unless you ask for it. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/observability.md">Observability</a></dd>
