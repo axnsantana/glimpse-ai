@@ -89,7 +89,7 @@ With a pipeline such as a `SequentialAgent`, every agent's text is shown by defa
 
 With [screenshots](screenshots.md) on, `look_at` sends the image to the agent inside the function response. It is offered when every `LlmAgent` in your agent names a Claude or Gemini model, or when you pass `vision=True` to `attach()`.
 
-[Example 16](../examples/16_decision_room.py) is a fuller team: three specialists read the map, the charts and the tables at the same time in a `ParallelAgent`, and a decision lead weighs their reports and calls a page action, which the user approves. A `before_tool_callback` keeps the specialists to the read tools, and `answer_from=['decision_lead']` shows only the lead's answer.
+[Example 16](../examples/16_decision_room.py) is a fuller team: three specialists read the map, the charts and the tables at the same time in a `ParallelAgent`, and a decision lead weighs their reports and calls a page action, which the user approves. A `before_tool_callback` keeps the specialists to the read tools, and `answer_from=['decision_lead']` shows only the lead's answer. It also shows how to use an OpenAI-compatible provider, Neuralwatt, through ADK's `LiteLlm`: Glimpse cannot tell whether such a model takes images, so the example passes `vision=True`.
 
 **Limits.** Only agent trees built from `sub_agents` get the page tools. ADK 2's graph `Workflow` API, which ADK now recommends in place of `SequentialAgent` and `ParallelAgent`, is not supported yet: those two still work, with a deprecation warning. Sessions, memory and artifact services you configure on a `Runner` are not used, because Glimpse runs the agent itself. Tools you give your agent are yours to secure: Glimpse sanitizes what the agent writes, not what your tools do.
 

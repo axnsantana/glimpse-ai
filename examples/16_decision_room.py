@@ -4,6 +4,9 @@ and applies it once the user approves.
     pip install "glimpse-ai[adk,anthropic]"      # or [adk,gemini], or [adk,vertex]
     ANTHROPIC_API_KEY=... python examples/16_decision_room.py
 
+    pip install "glimpse-ai[adk]" litellm          # or open models on Neuralwatt
+    NEURALWATT_API_KEY=... python examples/16_decision_room.py
+
 The page is a supply control tower for bottled water in Spain. A storm is about to close roads on
 the east coast, and Madrid will run short next week. No single widget holds the answer:
 
@@ -29,7 +32,9 @@ Try this:
 3. Open "What the assistant saw" to see each agent's tool calls and the image of the map.
 
 GLIMPSE_MODEL picks the model, for example anthropic:claude-opus-5-5, gemini:gemini-flash-latest or
-vertex:gemini-flash-latest (with GOOGLE_CLOUD_PROJECT). GLIMPSE_SPECIALIST_MODEL can give the three
+vertex:gemini-flash-latest (with GOOGLE_CLOUD_PROJECT), or neuralwatt:deepseek-v4.1-flash for an open
+model on Neuralwatt's OpenAI-compatible API, through ADK's LiteLlm. Pick a Neuralwatt model that takes
+images, or the team cannot read the map. GLIMPSE_SPECIALIST_MODEL can give the three
 specialists a cheaper model. Each question costs four or more model calls, three of them at once, so a free-tier Gemini key
 is likely to hit its rate limit; use a key with billing. Without a key, the page
 still runs, with the offline demo engine, and says what is missing.
@@ -118,9 +123,17 @@ DECISION_LEAD = (
     '<map_analyst>\n{map}\n</map_analyst>')
 
 
+NEURALWATT_URL = 'https://api.neuralwatt.com/v1'
+
+
 def adk_model(model: str) -> Any:
-    """An ADK model object for "anthropic:", "gemini:" or "vertex:" model strings."""
+    """An ADK model object for "anthropic:", "gemini:", "vertex:" or "neuralwatt:" model strings."""
     provider, _, name = model.partition(':')
+    if provider == 'neuralwatt':
+        # Any OpenAI-compatible API works the same way: LiteLlm's "openai/" prefix with its own base URL.
+        from google.adk.models.lite_llm import LiteLlm
+
+        return LiteLlm(model=f'openai/{name}', api_base=NEURALWATT_URL, api_key=os.environ['NEURALWATT_API_KEY'])
     if provider == 'anthropic':
         import anthropic
         from google.adk.models.anthropic_llm import AnthropicLlm
@@ -177,6 +190,8 @@ def default_model() -> str | None:
         return 'gemini:gemini-flash-latest'
     if os.environ.get('GOOGLE_CLOUD_PROJECT'):
         return 'vertex:gemini-flash-latest'
+    if os.environ.get('NEURALWATT_API_KEY'):
+        return 'neuralwatt:deepseek-v4.1-flash'
     return None
 
 
@@ -362,17 +377,19 @@ def control_tower() -> None:
         return glimpse.Undoable(f'Scheduled {trucks} trucks ({pallets} pallets) from {origin} to {destination}, '
                                 f'shipping {ship_date}, for {cost:,} EUR.', undo)
 
-    model = default_model()
+    model, specialist_model = default_model(), os.environ.get('GLIMPSE_SPECIALIST_MODEL')
     engine: Any = 'offline'
     if model is not None:
         try:
-            engine = glimpse.AdkEngine(decision_team(model, os.environ.get('GLIMPSE_SPECIALIST_MODEL')),
+            engine = glimpse.AdkEngine(decision_team(model, specialist_model),
                                        answer_from=['decision_lead'])
         except ImportError:
-            ui.notify('This demo needs Google ADK: pip install "glimpse-ai[adk,anthropic]"', type='warning')
+            ui.notify('This demo needs Google ADK: pip install "glimpse-ai[adk,anthropic]", '
+                      'or "glimpse-ai[adk]" litellm for Neuralwatt', type='warning')
     if engine == 'offline':
-        ui.label('The agents are off: set ANTHROPIC_API_KEY, GEMINI_API_KEY or GOOGLE_CLOUD_PROJECT, and install '
-                 'google-adk. The panel answers from simple rules until then.').classes('text-caption text-grey-7')
+        ui.label('The agents are off: set ANTHROPIC_API_KEY, GEMINI_API_KEY, GOOGLE_CLOUD_PROJECT or '
+                 'NEURALWATT_API_KEY, and install google-adk. The panel answers from simple rules until '
+                 'then.').classes('text-caption text-grey-7')
 
     glimpse.attach(
         engine=engine,
@@ -380,6 +397,8 @@ def control_tower() -> None:
         actions=[schedule_transfer],
         view_actions=True,
         screenshots='unreadable',
+        # Glimpse knows that Claude and Gemini take images. For a model behind LiteLlm, say so.
+        vision=True if any((m or '').startswith('neuralwatt:') for m in (model, specialist_model)) else None,
         budget=24000,
         suggestions=[QUESTION, 'Why not ship from Valencia? It has the most stock.'],
         open=True,

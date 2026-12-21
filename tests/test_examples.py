@@ -598,6 +598,42 @@ async def test_16_specialists_read_in_parallel_and_only_the_lead_acts_after_appr
         assert next(row for row in grid.options['rowData'] if row['code'] == 'ZAZ')['available'] == 520
 
 
+async def test_16_runs_on_neuralwatt_through_litellm_and_offers_the_map_image(open_example, monkeypatch):
+    import sys
+    import types
+
+    import pytest
+
+    pytest.importorskip('google.adk')
+    import glimpse
+
+    from .test_adk import ScriptedLlm, text_reply
+
+    # litellm is not a dependency, so ADK's LiteLlm class is replaced by one that records its arguments.
+    made = []
+
+    class LiteLlm(ScriptedLlm):
+        def __init__(self, **arguments):
+            made.append(arguments)
+            # The three specialists share one model object, and the lead has its own.
+            super().__init__(scripts=[text_reply('- Read') for _ in range(3)], requests=[])
+
+    module = types.ModuleType('google.adk.models.lite_llm')
+    module.LiteLlm = LiteLlm
+    monkeypatch.setitem(sys.modules, 'google.adk.models.lite_llm', module)
+    monkeypatch.setenv('NEURALWATT_API_KEY', 'test-key')
+    async with open_example('16') as user:
+        await user.open('/')
+        await user.should_not_see('The agents are off')
+        panel = panel_of(user)
+        assert isinstance(panel.session.engine, glimpse.AdkEngine)
+        assert made[0] == {'model': 'openai/deepseek-v4.1-flash', 'api_base': 'https://api.neuralwatt.com/v1',
+                           'api_key': 'test-key'}
+        turn = await ask(panel, 'What does the map show?')
+        assert turn.status == 'done', turn.error
+        assert 'look_at can show it' in turn.page.rendered, 'the map analyst may look at the map'
+
+
 # 15: an outside agent through MCP.
 
 

@@ -3,7 +3,8 @@
 ## Unreleased
 
 - **Images reach ADK agents.** With `screenshots=`, an ADK agent's `look_at` call now gets the image in the function response, as the direct engine does, instead of a note that it could not be sent. ADK has carried images in tool results since 2.14, the lowest version Glimpse supports. `look_at` is offered when every `LlmAgent` in your agent names a Claude or Gemini model, or when you pass `vision=True`. Images count toward the budget at the rule of the dearest model in the team.
-- **Example 16, a decision room.** Three specialist ADK agents read a map, charts and tables in parallel, and a decision lead recommends a stock transfer and schedules it after the user approves it on a card, with Undo. The specialists can read the page but not act on it.
+- **Example 16, a decision room.** Three specialist ADK agents read a map, charts and tables in parallel, and a decision lead recommends a stock transfer and schedules it after the user approves it on a card, with Undo. The specialists can read the page but not act on it. It also runs on open models from Neuralwatt, with `NEURALWATT_API_KEY` and `pip install litellm`.
+- **Fixed: areas and routes on a map were in the wrong place in screenshots.** Shapes drawn on a `ui.leaflet` map, such as polygons and lines, were shifted up and to the left in the image `look_at` sends, while tiles, markers and labels were right. A model could then place an area over the wrong city. Versions 0.3.0 to 0.5.0 have this bug.
 
 ## 0.5.0 (2026-12-20)
 
