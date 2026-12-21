@@ -18,6 +18,7 @@ from .config import GlimpseConfig, Pricing
 from .engine import Engine, EngineError, Message
 from .engines import AdkEngine, CouncilEngine, DirectEngine, OfflineEngine
 from .events import Usage
+from .followups import FOLLOW_UPS_EVENT, follow_up_rules
 from .images import Image, ImageError, ToolResult
 from .page import ElementSnapshot, PageContext, Series, TableData
 from .prompt import DEFAULT_SYSTEM_PROMPT
@@ -30,6 +31,7 @@ __version__ = '0.5.0'
 
 __all__ = [
     'DEFAULT_SYSTEM_PROMPT',
+    'FOLLOW_UPS_EVENT',
     'Action',
     'ActionError',
     'ActionRecord',
@@ -60,6 +62,7 @@ __all__ = [
     'attach',
     'describe',
     'exclude',
+    'follow_up_rules',
     'json_serializer',
     'register_extractor',
     'text_serializer',

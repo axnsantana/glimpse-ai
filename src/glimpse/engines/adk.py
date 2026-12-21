@@ -21,6 +21,7 @@ import json
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
+from dataclasses import replace
 from typing import Any
 
 from .. import telemetry
@@ -185,12 +186,17 @@ class AdkEngine:
 
             return base.clone(update={'tools': [*base.tools, *tools], 'instruction': built_instruction})
 
+        rules = default_system_prompt(page)
+        # Only the agents whose text is the answer suggest follow-up questions.
+        quiet_rules = default_system_prompt(replace(page, follow_ups=0)) if self.answer_from else rules
+
         def with_page(agent: Any) -> Any:
             update: dict[str, Any] = {'sub_agents': [with_page(sub) for sub in agent.sub_agents]}
             if isinstance(agent, LlmAgent):
                 update['tools'] = [*agent.tools, *tools]
                 if self.glimpse_rules:
-                    update['instruction'] = _with_rules(agent.instruction, default_system_prompt(page))
+                    answers = self.answer_from is None or agent.name in self.answer_from
+                    update['instruction'] = _with_rules(agent.instruction, rules if answers else quiet_rules)
             return agent.clone(update=update)
 
         return with_page(base)

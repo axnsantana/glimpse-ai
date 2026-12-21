@@ -36,6 +36,7 @@ from .events import (
     ToolCallStart,
     Usage,
 )
+from .followups import DEFAULT_FOLLOW_UPS, FOLLOW_UPS_EVENT, clean_follow_ups, split_follow_ups
 from .images import Image, ImageError
 from .page import ElementSnapshot, PageContext
 from .sanitize import render_safe
@@ -98,6 +99,10 @@ class Turn:
     """Shown again after a page reload. The page it read is gone, so its sources only name what it used."""
     restored_sources: list[dict[str, Any]] = field(default_factory=list)
     restored_actions: list[dict[str, Any]] = field(default_factory=list)
+    follow_ups: list[str] = field(default_factory=list)
+    """Questions the user might ask next, shown as chips under the latest answer. Never part of the history."""
+    follow_ups_sent: bool = False
+    """The engine sent its follow-ups as an event, so a block in the text does not replace them."""
 
     def sources(self) -> list[dict[str, str]]:
         """Elements this answer used: those it cited, then those its tools read (UI-7)."""
@@ -128,6 +133,7 @@ class Turn:
             'approval': self.approval,
             'agent': self.agent,
             'restored': self.restored,
+            'follow_ups': self.follow_ups if self.status == 'done' else [],
             'actions': self.restored_actions or [
                 {'label': record.label, 'status': record.status, 'level': record.level,
                  'arguments': [[name, value] for name, value in _shown_arguments(record)],
@@ -302,6 +308,7 @@ class ChatSession:
                 'sources': [{'id': source['id'], 'label': source['label'], 'kind': source['kind']}
                             for source in view['sources']],
                 'actions': [{**action, 'undoable': False} for action in view['actions']],
+                'follow_ups': view['follow_ups'],
             })
         return {'version': SAVED_STATE_VERSION, 'turns': shown,
                 'history': [[message.role, message.content] for message in history],
@@ -323,6 +330,7 @@ class ChatSession:
                     {'label': str(a['label']), 'status': str(a['status']), 'level': str(a['level']),
                      'arguments': [[str(name), str(value)] for name, value in a['arguments']], 'undoable': False}
                     for a in item['actions']]
+                turn.follow_ups = clean_follow_ups(item.get('follow_ups') or [], max(self.config.follow_ups, 0))
             except (KeyError, TypeError, ValueError):
                 continue
             turns.append(turn)
@@ -392,6 +400,7 @@ class ChatSession:
         turn.page = page
         # Set before the request is shaped, so the system prompt and the budget know about them.
         page.actions = self._action_tools(turn, page)
+        page.follow_ups = max(self.config.follow_ups, 0)
         self._offer_screenshots(turn, page)
         overhead = getattr(self.engine, 'overhead_text', None)
         messages, page = await asyncio.to_thread(
@@ -424,7 +433,7 @@ class ChatSession:
                 self._render(turn, force=True)
             elif isinstance(event, ToolCallStart):
                 if turn.text.strip():
-                    turn.before_tools.append(turn.text.strip())
+                    turn.before_tools.append(split_follow_ups(turn.text)[0].strip())
                 turn.text, turn.status = '', 'thinking'
                 turn.progress = f'Reading more of the page ({event.tool_call_name})'
                 self._render(turn, force=True)
@@ -436,12 +445,18 @@ class ChatSession:
                 usage = event.value
             elif isinstance(event, Custom) and event.name == 'glimpse.notice':
                 turn.engine_notices.append(str(event.value))
+            elif isinstance(event, Custom) and event.name == FOLLOW_UPS_EVENT:
+                turn.follow_ups = clean_follow_ups(event.value, page.follow_ups)
+                turn.follow_ups_sent = True
             elif isinstance(event, Custom) and event.name == 'glimpse.tool_call':
                 turn.tool_calls.append(event.value)
                 self._render(turn, force=True)
         if not turn.text.strip() and turn.before_tools:
             # The model stopped after a tool without a final answer: what it wrote is all there is.
             turn.text = turn.before_tools.pop()
+        turn.text, written = split_follow_ups(turn.text, page.follow_ups or DEFAULT_FOLLOW_UPS)
+        if not turn.follow_ups_sent:
+            turn.follow_ups = written if page.follow_ups else []
         self._report_usage(turn, usage)
 
     async def _stream(self, turn: Turn, messages: list[Message], page: PageContext) -> AsyncIterator[Any]:
@@ -501,7 +516,8 @@ class ChatSession:
             return
         self._last_render = now
         known = {element.id for element in turn.page.elements} if turn.page else set()
-        document = render_safe(turn.text, known_ids=known, allowed_link_hosts=self.config.allowed_link_hosts)
+        shown, _ = split_follow_ups(turn.text, streaming=turn.status in ('reading', 'thinking', 'streaming'))
+        document = render_safe(shown, known_ids=known, allowed_link_hosts=self.config.allowed_link_hosts)
         turn.blocks = document.blocks
         turn.removed_images, turn.blocked_links = document.removed_images, document.blocked_links
         turn.citations = document.citations
@@ -517,6 +533,7 @@ class ChatSession:
 
     def _remember(self, turn: Turn) -> None:
         question = turn.question_sent or turn.question
+        turn.text = split_follow_ups(turn.text)[0]
         # What the assistant did stays in the history even when the answer failed, so the next answer knows.
         done = f'\n[Actions in this answer: {"; ".join(record.describe() for record in turn.actions)}]' \
             if turn.actions else ''
@@ -822,6 +839,7 @@ class ChatSession:
             return turn, page
         page = await self.capture()
         page.actions = self._action_tools(turn, page)
+        page.follow_ups = max(self.config.follow_ups, 0)
         self._offer_screenshots(turn, page)
         _, page = await asyncio.to_thread(prepare_request, page, [], '', self.config)
         turn.page = page

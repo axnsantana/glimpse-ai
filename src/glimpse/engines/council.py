@@ -28,6 +28,7 @@ from typing import Any
 from .. import telemetry
 from ..engine import Message
 from ..events import USAGE_EVENT, Custom, EngineEvent, StepStarted, TextMessageContent, Usage, usage_event
+from ..followups import split_follow_ups
 from ..page import PageContext
 from ..prompt import CRITIC_SYSTEM_PROMPT, critic_turn, mediator_turn, revision_turn, user_turn
 from ..tokens import estimate_tokens, truncate_to_tokens
@@ -154,7 +155,7 @@ class CouncilEngine:
         # An empty draft means the actor declined or was cut off, and its notice says so.
         for round_number in range(1, self.max_rounds + 1 if draft.text.strip() else 1):
             review = _Said('')
-            critic_sent = [*history, Message('user', critic_turn(page, question, _shorten(draft.text)))]
+            critic_sent = [*history, Message('user', critic_turn(page, question, _shorten(split_follow_ups(draft.text)[0])))]
             async for item in self._role(self.critic, critic_sent, page, REVIEWING, totals, 'critic'):
                 if isinstance(item, _Said):
                     review = item

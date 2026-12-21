@@ -57,6 +57,8 @@ class GlimpseConfig:
     """Seconds an approval card waits for the user. No answer counts as no."""
     on_action: Callable[[ActionRecord], Any] | None = None
     telemetry: Any = None
+    follow_ups: int = 0
+    """How many follow-up questions to suggest under each answer. 0 suggests none."""
     """A resolved glimpse.Telemetry, or None when telemetry is off."""
     screenshots: str | None = None
     """None (off), "unreadable" for widgets with no readable data, or "all" for readable charts and images too."""
