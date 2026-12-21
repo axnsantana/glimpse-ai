@@ -12,7 +12,8 @@ import re
 from collections.abc import AsyncIterator
 
 from ..engine import Message
-from ..events import EngineEvent, TextMessageContent, TextMessageEnd, TextMessageStart
+from ..events import Custom, EngineEvent, TextMessageContent, TextMessageEnd, TextMessageStart
+from ..followups import FOLLOW_UPS_EVENT
 from ..page import ElementSnapshot, PageContext, Series, TableData
 from ..summarize import as_number, column_stats, format_number, summarize_series
 
@@ -44,6 +45,31 @@ class OfflineEngine:
             await asyncio.sleep(self.delay)
             yield TextMessageContent(word, 'offline')
         yield TextMessageEnd('offline')
+        if page.follow_ups:
+            asked = {message.content.rsplit('The user asks: ', 1)[-1].strip().lower() for message in messages
+                     if message.role == 'user'}
+            questions = [question for question in follow_up_questions(page) if question.lower() not in asked]
+            yield Custom(FOLLOW_UPS_EVENT, questions[:page.follow_ups])
+
+
+def follow_up_questions(page: PageContext) -> list[str]:
+    """Questions these rules can answer about this page, to suggest as follow-ups."""
+    questions = []
+    for element in page.elements:
+        if element.hidden_reason:
+            continue
+        for series in element.series or ():
+            if not series.hidden and series.name:
+                questions += [f'What is the trend of {series.name}?', f'What is the highest value of {series.name}?']
+                break
+        if element.table:
+            numeric = [column for column in element.table.columns
+                       if column_stats(element.table.rows[:2000], column)['type'] == 'number']
+            if numeric:
+                label = element.table.label(numeric[0])
+                questions += [f'What is the average {label}?', f'What is the highest {label}?']
+    questions.append('Which filters are applied?')
+    return list(dict.fromkeys(questions))
 
 
 def _words(text: str) -> set[str]:

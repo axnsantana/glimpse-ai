@@ -184,6 +184,8 @@ class PageContext:
     """Read-only tools the session adds for this request, such as look_at when screenshots are on."""
     screenshot: Callable[[str], Awaitable[Image]] | None = field(default=None, repr=False, compare=False)
     """Captures one element as an image, with the developer's screenshot settings applied. None when they are off."""
+    follow_ups: int = 0
+    """How many follow-up questions to ask the model for at the end of its answer. 0 asks for none."""
 
     def element(self, element_id: str) -> ElementSnapshot | None:
         for element in self.elements:

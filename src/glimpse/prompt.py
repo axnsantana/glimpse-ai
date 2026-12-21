@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from .followups import follow_up_rules
 from .page import PageContext
 
 DEFAULT_SYSTEM_PROMPT = """You are an assistant in the side panel of a web application. You help the user understand what is on their screen.
@@ -41,17 +42,20 @@ def default_system_prompt(page: PageContext | None = None) -> str:
     """The built-in system prompt.
 
     With actions on the page, the rule that it cannot change the page gives way to rules for acting. With look_at
-    offered, a paragraph on images follows the rule on untrusted text.
+    offered, a paragraph on images follows the rule on untrusted text. With follow-up questions on, a last
+    paragraph asks for them.
     """
     prompt = DEFAULT_SYSTEM_PROMPT
     if page is not None and page.actions:
         prompt = prompt.replace(_READ_ONLY_RULE, ACTION_RULES)
     if page is not None and any(tool.name == 'look_at' for tool in page.read_tools):
         prompt = prompt.replace(_UNTRUSTED_RULE, f'{_UNTRUSTED_RULE}\n\n{LOOK_RULES}')
+    if page is not None and page.follow_ups:
+        prompt = f'{prompt}\n\n{follow_up_rules(page.follow_ups)}'
     return prompt
 
 
-_FENCE_NAMES = 'page_state|developer_context|tool_result|draft|critique'
+_FENCE_NAMES = 'page_state|developer_context|tool_result|draft|critique|follow_ups'
 _FENCE_PATTERN = re.compile(rf'<(\s*/?\s*(?:{_FENCE_NAMES}))', re.IGNORECASE)
 
 

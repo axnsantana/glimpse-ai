@@ -15,6 +15,7 @@ from ...builder import check_budget, resolve_budget
 from ...config import GlimpseConfig, Pricing
 from ...engines import resolve_engine
 from ...events import Usage
+from ...followups import DEFAULT_FOLLOW_UPS
 from ...page import PageContext
 from ...serialize import Serializer, text_serializer
 from ...telemetry import resolve_telemetry
@@ -55,6 +56,7 @@ def attach(
     telemetry: Any = None,
     title: str = 'Assistant',
     suggestions: Collection[str] = (),
+    follow_ups: bool | int = True,
     width: int = 400,
     resizable: bool = True,
     push: bool = True,
@@ -119,6 +121,9 @@ def attach(
         Needs pip install "glimpse-ai[otel]", and a TracerProvider that your app configures
     :param title: panel title
     :param suggestions: starter questions for an empty conversation
+    :param follow_ups: show up to 3 questions the user might ask next under the latest answer, as buttons that ask
+        them. The model writes them at the end of its answer, so they cost no extra request. Pass a number for more
+        or fewer, or False for none. With your own system_prompt, add glimpse.follow_up_rules() to it to get them
     :param width: starting panel width in pixels
     :param resizable: let the user drag the panel's left edge to change its width. The browser remembers the width,
         and a double-click on the edge goes back to width
@@ -157,6 +162,12 @@ def attach(
     if mcp_mode == 'invalid':
         raise ValueError(f'mcp must be False, True or "dev", got {mcp!r}.')
     chat = engine is not None
+    if isinstance(follow_ups, bool):
+        follow_up_count = DEFAULT_FOLLOW_UPS if follow_ups else 0
+    elif isinstance(follow_ups, int) and 0 <= follow_ups <= 10:
+        follow_up_count = follow_ups
+    else:
+        raise ValueError(f'follow_ups must be True, False or a number from 0 to 10, got {follow_ups!r}.')
     if not chat and mcp_mode is None:
         raise ValueError('engine=None leaves the panel with no assistant. Pass mcp=True to connect outside agents, '
                          'or choose an engine.')
@@ -172,7 +183,7 @@ def attach(
         approval_timeout=approval_timeout, on_action=on_action,
         screenshots='unreadable' if screenshots is True else (screenshots or None),
         max_screenshots=max_screenshots, screenshot_size=screenshot_size, redact_image=redact_image, vision=vision,
-        mcp=mcp_mode,
+        mcp=mcp_mode, follow_ups=follow_up_count,
     )
     resolved = resolve_engine(engine if chat else 'offline', model=model, system_prompt=system_prompt, project=project,
                               location=location)

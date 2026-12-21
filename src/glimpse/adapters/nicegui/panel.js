@@ -49,8 +49,10 @@ header h2 { margin: 0; flex: 1; font-size: 15px; font-weight: 600; }
 .empty { color: var(--fg-soft); margin: auto 0; display: flex; flex-direction: column; gap: 12px; }
 .empty p { margin: 0; }
 .suggestions { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
-.suggestion { text-align: left; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--fg); }
-.suggestion:hover { background: var(--bg-hover); }
+.suggestion, .follow-up { text-align: left; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--fg); }
+.suggestion:hover, .follow-up:hover { background: var(--bg-hover); }
+.follow-ups { margin-top: 10px; }
+.follow-up { padding: 5px 10px; }
 
 .question { align-self: flex-end; max-width: 88%; padding: 8px 12px; border-radius: 12px 12px 2px 12px;
   background: var(--mark); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -480,6 +482,8 @@ export default {
           this.log.replaceChildren();
           if (this.connectBox) this.log.appendChild(this.connectBox);
         }
+        // Follow-ups only belong under the latest answer.
+        for (const other of this.turnNodes.values()) this.setFollowUps(other, []);
         const root = make("div", "turn");
         root.appendChild(make("div", turn.agent ? "question agent" : "question", turn.question));
         const answer = make("div", "answer");
@@ -490,8 +494,31 @@ export default {
       }
       this.renderTurn(turn, nodes);
       const active = ["reading", "thinking", "streaming"].includes(turn.status);
+      const latest = [...this.turnNodes.values()].pop() === nodes;
+      this.setFollowUps(nodes, latest && !active && this.config.chat !== false ? turn.follow_ups || [] : []);
       this.setBusy(active);
       if (this.follow) this.log.scrollTop = this.log.scrollHeight;
+    },
+    setFollowUps(nodes, questions) {
+      // Questions the assistant suggests asking next. They came from the server as plain text, set with textContent.
+      if (nodes.followUps) nodes.followUps.remove();
+      nodes.followUps = null;
+      if (!questions.length) return;
+      const list = make("div", "suggestions follow-ups");
+      list.setAttribute("role", "group");
+      list.setAttribute("aria-label", "Suggested follow-up questions");
+      for (const question of questions) {
+        const button = make("button", "follow-up", question);
+        button.type = "button";
+        button.addEventListener("click", () => {
+          if (this.busy) return;
+          this.setFollowUps(nodes, []);
+          this.ask(question);
+        });
+        list.appendChild(button);
+      }
+      nodes.root.appendChild(list);
+      nodes.followUps = list;
     },
     renderTurn(turn, nodes) {
       const answer = nodes.answer;

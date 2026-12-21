@@ -131,6 +131,24 @@ def test_quickstart_answers_with_a_source_chip_that_finds_the_chart(page, serve)
     assert not page.errors
 
 
+def test_follow_up_chips_sit_under_the_latest_answer_and_ask_when_clicked(page, serve):
+    page.goto(serve('01'))
+    open_panel(page)
+    ask(page, 'What is on this page?')
+    chips = page.locator('[data-glimpse=panel] .follow-up')
+    assert chips.count() >= 2
+    first = chips.first.inner_text()
+    page.screenshot(path=SHOTS / 'follow-ups.png')
+    chips.first.click()
+    wait_until_idle(page)
+    turns = page.locator('[data-glimpse=panel] .turn')
+    assert turns.count() == 2 and turns.last.locator('.question').inner_text() == first
+    # Only the latest answer has chips, and none repeats the question just asked.
+    assert turns.first.locator('.follow-up').count() == 0
+    assert first not in [chip.inner_text() for chip in turns.last.locator('.follow-up').all()]
+    assert not page.errors
+
+
 def test_answer_follows_a_real_select_change(page, serve):
     page.goto(serve('01'))
     open_panel(page)
