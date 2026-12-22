@@ -700,7 +700,9 @@ class ChatSession:
             turn.undo[len(turn.actions)] = undo
         self._record(turn, action, arguments, 'done', confirmed, text, undoable=undo is not None)
         reread = await self._reread_page(turn)
-        return f'{text}\n\n{reread}'
+        # Without this, a model that was told the card comes first can report a finished action as still pending.
+        approved = '\n\nThe user approved this action, and it ran.' if confirmed else ''
+        return f'{text}{approved}\n\n{reread}'
 
     def _still_available(self, action: Action) -> bool:
         try:

@@ -4,6 +4,7 @@
 
 - **ADK workflows.** `attach(engine=...)` and `AdkEngine` take an ADK `Workflow`, which ADK recommends in place of `SequentialAgent`, `ParallelAgent` and `LoopAgent`, now deprecated. Every agent in the workflow gets the page tools, Glimpse's rules, the page, the question and the conversation so far. Before, a `Workflow` was refused. See [docs/engines.md](docs/engines.md#adk) for how to move, and what is not supported.
 - Glimpse no longer repeats ADK's deprecation warning for `SequentialAgent`, `ParallelAgent` and `LoopAgent` on every question. You still get it once, from your own code, where you create the agent.
+- **Fixed: an approved action could be reported as still waiting.** After the user pressed Allow, the model got the action's result but was not told that the user had approved it, so an answer could say that a finished action was still waiting for approval. It is now told.
 - Example 16 uses a `Workflow`.
 
 ## 0.6.0 (2026-12-21)

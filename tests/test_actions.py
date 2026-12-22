@@ -200,7 +200,8 @@ async def test_an_action_that_needs_approval_waits_and_runs_the_approved_argumen
     arguments['order_id'] = 'SO-999'  # What the engine holds cannot change what the user approved.
     assert session.resolve_approval(card['id'], True)
     await task
-    assert calls == ['SO-1'] and turn.text.startswith('Refunded.')
+    assert calls == ['SO-1']
+    assert turn.text.startswith('Refunded.\n\nThe user approved this action, and it ran.'), 'the model is told'
     assert turn.actions[0].status == 'done' and turn.actions[0].confirmed
     assert turn.approval is None
 
