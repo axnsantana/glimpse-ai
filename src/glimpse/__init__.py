@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from .actions import Action, ActionError, ActionRecord, Undoable, action
 from .config import GlimpseConfig, Pricing
 from .engine import Engine, EngineError, Message
-from .engines import AdkEngine, CouncilEngine, DirectEngine, OfflineEngine
+from .engines import AdkEngine, CouncilEngine, DirectEngine, LangGraphEngine, OfflineEngine
 from .events import Usage
 from .followups import FOLLOW_UPS_EVENT, follow_up_rules
 from .images import Image, ImageError, ToolResult
@@ -46,6 +46,7 @@ __all__ = [
     'GlimpseConfig',
     'Image',
     'ImageError',
+    'LangGraphEngine',
     'Message',
     'OfflineEngine',
     'PageContext',
@@ -72,7 +73,17 @@ __all__ = [
 if TYPE_CHECKING:
     # Editors see the real signatures. At runtime NiceGUI loads on first use, so the core stays framework-neutral.
     from .adapters.nicegui import attach, register_extractor
+    from .engines._langchain import LangGraphPage as LangGraphPage
 else:
+
+    def __getattr__(name: str) -> Any:
+        # A LangChain middleware is a subclass of LangChain's, so it can only load when it is used.
+        # It is not in __all__, so that a star import works without LangChain.
+        if name == 'LangGraphPage':
+            from .engines._langchain import LangGraphPage
+
+            return LangGraphPage
+        raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
     def attach(**options: Any) -> Any:
         """Add the assistant to this page, or at module level to every page.

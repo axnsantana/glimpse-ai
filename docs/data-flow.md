@@ -13,7 +13,7 @@ PageContext                    a framework-neutral snapshot, built at the moment
 Context builder                drops fields not on screen, runs your redact hook, computes
    |                           statistics, and fits everything into the token budget
    v
-Engine                         direct, council, ADK, offline or your own, given messages and the snapshot
+Engine                         direct, council, ADK, LangGraph, offline or your own, given messages and the snapshot
    |
    v
 Model provider                 only if the engine calls one
@@ -37,12 +37,13 @@ Panel                          in a Shadow DOM, building DOM nodes with textCont
 | `direct` with `ollama:` or a `base_url` | That server |
 | `council` | The same place as `direct` with its model strings. Each role may use a different model |
 | `adk` or your ADK agent | Wherever the agent's models and tools send it. Your own tools receive the arguments the model gives them |
+| `langgraph` or your LangGraph agent | Wherever the graph's models and tools send it. LangSmith gets nothing unless you pass `langsmith=True` |
 | Your own engine | Wherever your code sends it |
 | An agent through [MCP](mcp.md) | The agent's own model provider, whatever `engine=` says. Only with `mcp=` on and a browser the user paired |
 
 Glimpse has no hosted service, and sends nothing to telemetry unless you pass `telemetry=`. Then it emits OpenTelemetry spans to the provider your app configures. By default they hold no page text, questions, prompts or answers. See [observability.md](observability.md).
 
-**Other tracing libraries can copy page data.** Glimpse controls only its own spans, but other libraries in your app may record model requests, and the page state is part of each request. Google ADK traces every run whenever your app sets up OpenTelemetry, for example Cloud Trace on Cloud Run. By default its spans hold only names, ids and token counts, and a test checks that no page text reaches them. With `telemetry=` on, Glimpse sets ADK's content capture for each question to match its own `content=`. Setting `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` changes that, for ADK and for the official OpenAI and Google GenAI instrumentations: they then record the page state, the question and the answer. OpenLLMetry's provider instrumentations record content unless `TRACELOOP_TRACE_CONTENT=false`. Turn content capture on only where your traces may hold the data your pages show.
+**Other tracing libraries can copy page data.** Glimpse controls only its own spans, but other libraries in your app may record model requests, and the page state is part of each request. Google ADK traces every run whenever your app sets up OpenTelemetry, for example Cloud Trace on Cloud Run. By default its spans hold only names, ids and token counts, and a test checks that no page text reaches them. With `telemetry=` on, Glimpse sets ADK's content capture for each question to match its own `content=`. Setting `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` changes that, for ADK and for the official OpenAI and Google GenAI instrumentations: they then record the page state, the question and the answer. LangSmith records whole model requests when an app turns it on, for example with `LANGSMITH_TRACING=true`, so Glimpse turns it off for the questions it runs through a LangGraph graph, and a test checks that. `LangGraphEngine(graph, langsmith=True)` turns it back on. A tracer you attach to the graph yourself, as a callback, still runs. OpenLLMetry's provider instrumentations record content unless `TRACELOOP_TRACE_CONTENT=false`. Turn content capture on only where your traces may hold the data your pages show.
 
 ## What is sent for each question
 

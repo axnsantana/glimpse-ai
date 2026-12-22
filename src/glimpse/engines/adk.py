@@ -31,11 +31,9 @@ from ..events import EngineEvent, StepStarted, TextMessageContent, ToolCallEnd, 
 from ..images import ToolResult, image_tokens
 from ..page import PageContext
 from ..prompt import default_system_prompt, tool_result_block, user_turn
-from ..tokens import estimate_tokens, truncate_to_tokens
 from ..tools import Tool, ToolInputError
+from ._agents import ToolBudget, safe_error
 from .direct import (
-    MAX_TOOL_RESULT_TOKENS,
-    google_auth_error,
     google_cloud,
     image_family,
     parse_model,
@@ -228,7 +226,7 @@ class AdkEngine:
         except ImportError as error:
             raise EngineError(INSTALL_MESSAGE) from error
 
-        budget = _ToolBudget(page.report.remaining or 0)
+        budget = ToolBudget(page.report.remaining or 0)
         page_tools = [_adk_tool(tool, budget, self.image_family or 'claude') for tool in page.tools]
         # Earlier turns go in as text only, like the other engines. The page goes in the last message.
         history = [types.Content(role='user' if message.role == 'user' else 'model',
@@ -255,7 +253,7 @@ class AdkEngine:
         except EngineError:
             raise
         except Exception as error:
-            safe = _safe_error(error)
+            safe = safe_error(error, 'ADK')
             if safe is None:
                 raise
             raise safe from error
@@ -325,26 +323,6 @@ def _with_rules(instruction: Any, rules: str) -> Any:
     return combined
 
 
-class _ToolBudget:
-    """What is left of one request's budget for tool results, shared by every tool call in it."""
-
-    def __init__(self, remaining: int) -> None:
-        self.remaining = remaining
-
-    def fit(self, content: str) -> str:
-        content = truncate_to_tokens(content, min(MAX_TOOL_RESULT_TOKENS, max(self.remaining, 0)), estimate_tokens,
-                                     '\n[result truncated to fit the budget]')
-        self.remaining -= estimate_tokens(content)
-        return content
-
-    def take(self, cost: int) -> bool:
-        """Spend cost tokens on images, if they fit in what is left."""
-        if cost > self.remaining:
-            return False
-        self.remaining -= cost
-        return True
-
-
 def _llm_agents(agent: Any) -> list[Any]:
     from google.adk.agents import LlmAgent
 
@@ -365,7 +343,7 @@ def _model_family(agent: Any) -> str:
     return 'gemini' if name.startswith('gemini') else ''
 
 
-def _adk_tool(tool: Tool, budget: _ToolBudget, family: str) -> Any:
+def _adk_tool(tool: Tool, budget: ToolBudget, family: str) -> Any:
     """Wrap one page tool or action as an ADK tool, with the same checks as the direct engine."""
     from google.adk.tools.base_tool import BaseTool
     from google.genai import types
@@ -505,16 +483,3 @@ def _event_error_message(code: str, message: str) -> str:
     if leading.isdigit():
         return api_error_message(int(leading), message)
     return 'The agent could not answer. The details are in the server log.'
-
-
-def _safe_error(error: Exception) -> EngineError | None:
-    """A message for the end user, from the errors the model SDKs under ADK raise."""
-    if (safe := google_auth_error(error)) is not None:
-        return safe
-    code = getattr(error, 'code', None) or getattr(error, 'status_code', None)
-    if isinstance(code, int):
-        from ._google import api_error_message
-
-        log.error('The ADK agent failed with status %s: %s', code, error)
-        return EngineError(api_error_message(code, str(error)))
-    return None

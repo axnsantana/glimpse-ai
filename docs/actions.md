@@ -107,6 +107,7 @@ The approval step lives inside the tool that engines receive, in `page.tools`, s
 
 - **Direct engine:** offers the actions to the model with the read tools.
 - **ADK engine:** adds them to the agent with the page tools.
+- **LangGraph engine:** `LangGraphPage` adds them to the agent with the page tools. `LangGraphPage(actions=False)` leaves them out.
 - **Council engine:** only reads in this version, because an action the actor took could not be undone if the critic then rejected the draft. Glimpse logs a warning if you pass actions with it.
 - **Offline demo engine:** does not call actions.
 

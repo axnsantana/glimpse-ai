@@ -62,7 +62,7 @@ Without `actions=` or `view_actions=`, the assistant cannot change anything, and
 | A loop of actions | At most `max_actions_per_answer` per answer |
 | A view action reaching withheld data | The built-in view actions only offer elements and columns that the capture read. Withheld ones are not choices |
 | A misleading change to the view | Every view action is listed under the answer with an Undo button |
-| An engine that skips the approval step | The step lives inside the tool each engine receives, so the direct, ADK and custom engines all go through it. The council does not act at all in this version |
+| An engine that skips the approval step | The step lives inside the tool each engine receives, so the direct, ADK, LangGraph and custom engines all go through it. The council does not act at all in this version |
 | More power than intended | An action runs your function with your app's permissions, and Glimpse adds none. `available=` hides an action per user or per state, and is checked again just before it runs. Check permissions inside the function too |
 | Leaking internals | An exception inside an action is logged on the server. The model is only told that it failed, unless you raise `glimpse.ActionError` with a message meant for it |
 | Not knowing what was done | Every call is listed under the answer and in "What the assistant saw", recorded in the conversation history, and passed to `on_action` for your audit log |
@@ -99,6 +99,7 @@ The same applies to `system_prompt=`.
 - Rate limits and app-wide spending limits. Per-session limits are built in. They reset on reload unless you pass `keep_history=True`, and even then a new tab starts afresh, so they do not stop a determined user. Use `on_usage` and your own accounting if that matters.
 - Custom engines. Sanitizing and fencing still apply to them, but a tool your engine adds is yours to secure.
 - ADK agents. Glimpse adds only its read-only page tools, and any actions you pass to `attach()`, which keep their approval step. Tools, callbacks and sub-agents you give your agent run with whatever access your code gives them, and a prompt injection in page text can try to call them. Keep tools that change things out of an agent that reads untrusted pages, or put a confirmation step in front of them.
+- LangGraph agents. The same applies: `LangGraphPage` adds only the page tools and your page actions, and your own tools, nodes and subgraphs are yours to secure. A subgraph compiled with its own checkpointer keeps a copy of the messages it saw, page state included. Glimpse turns off only the main graph's checkpointer.
 - Google Cloud credentials. Vertex AI calls use the server's Application Default Credentials. Give the service account only the Vertex AI User role, so a leaked credential cannot do more.
 
 ## Minimum NiceGUI version

@@ -12,13 +12,14 @@ from ..engine import Engine, as_engine
 from .adk import AdkEngine, is_adk_agent
 from .council import CouncilEngine
 from .direct import DEFAULT_ANTHROPIC_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_OPENAI_MODEL, DirectEngine
+from .langgraph import LangGraphEngine, is_langgraph
 from .offline import OfflineEngine
 
-__all__ = ['AdkEngine', 'CouncilEngine', 'DirectEngine', 'OfflineEngine', 'detect_model', 'resolve_engine']
+__all__ = ['AdkEngine', 'CouncilEngine', 'DirectEngine', 'LangGraphEngine', 'OfflineEngine', 'detect_model', 'resolve_engine']
 
 log = logging.getLogger('glimpse')
 
-ENGINE_NAMES = ('auto', 'direct', 'council', 'adk', 'offline')
+ENGINE_NAMES = ('auto', 'direct', 'council', 'adk', 'langgraph', 'offline')
 
 
 def _enabled(variable: str) -> bool:
@@ -75,6 +76,12 @@ def resolve_engine(
             raise ValueError("engine='adk' needs a model, for example model='vertex:gemini-flash-latest', "
                              'or pass your ADK agent as engine=.')
         return AdkEngine(model=chosen, system_prompt=system_prompt, **cloud)
+    if engine == 'langgraph':
+        chosen = model or detect_model()
+        if chosen is None:
+            raise ValueError("engine='langgraph' needs a model, for example model='anthropic:claude-opus-5-5', "
+                             'or pass your LangGraph agent as engine=.')
+        return LangGraphEngine(model=chosen, system_prompt=system_prompt, **cloud)
     if engine == 'offline':
         return OfflineEngine()
     if isinstance(engine, str):
@@ -82,4 +89,6 @@ def resolve_engine(
                          'or pass your own.')
     if is_adk_agent(engine):
         return AdkEngine(engine, **cloud)
+    if is_langgraph(engine):
+        return LangGraphEngine(engine, **cloud)
     return as_engine(engine)

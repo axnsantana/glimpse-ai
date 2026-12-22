@@ -84,8 +84,9 @@ def attach(
     the chosen engine sends it to its model.
 
     :param engine: "auto" (a model if credentials are found, otherwise the offline demo), "direct", "council"
-        (an actor, a critic and a mediator), "adk" (a Google ADK agent built from model), "offline", your own
-        ADK agent, an object with respond(messages, page), or a function (messages, page) yielding text.
+        (an actor, a critic and a mediator), "adk" or "langgraph" (a Google ADK or LangGraph agent built from model),
+        "offline", your own ADK or LangGraph agent, an object with respond(messages, page), or a function
+        (messages, page) yielding text.
         None, with mcp=, has no assistant of its own: the panel only connects outside agents and shows their work
     :param model: "provider:model", for example "anthropic:claude-opus-5-5", "vertex:claude-opus-5-5",
         "vertex:gemini-flash-latest", "gemini:gemini-flash-latest", "openai:gpt-5" or "ollama:llama3.2"
