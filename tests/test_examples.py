@@ -535,7 +535,7 @@ async def test_16_specialists_read_in_parallel_and_only_the_lead_acts_after_appr
 
     import glimpse
 
-    from .test_adk import call_reply, scripted, system_text, text_reply
+    from .test_adk import call_reply, scripted, text_reply
 
     monkeypatch.delenv('GLIMPSE_MODEL', raising=False)
     monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-key')
@@ -545,9 +545,8 @@ async def test_16_specialists_read_in_parallel_and_only_the_lead_acts_after_appr
         engine = panel.session.engine
         assert isinstance(engine, glimpse.AdkEngine) and engine.answer_from == ('decision_lead',)
         assert engine.image_family == 'claude', 'the map analyst may look at the map'
-        evidence, lead = engine.agent.sub_agents
-        assert lead.name == 'decision_lead'
-        assert [agent.name for agent in evidence.sub_agents] == ['table_analyst', 'chart_analyst', 'map_analyst']
+        assert [node.name for node in engine.agent.graph.nodes if node.name != '__START__'] == [
+            'table_analyst', 'chart_analyst', 'map_analyst', 'reports', 'decision_lead']
 
         models = {
             'table_analyst': scripted(call_reply('schedule_transfer', {'origin': 'VLC', 'destination': 'MAD',
@@ -560,13 +559,9 @@ async def test_16_specialists_read_in_parallel_and_only_the_lead_acts_after_appr
                                       text_reply('Scheduled 12 trucks from Zaragoza.')),
         }
 
-        def scripted_team(agent):
-            update = {'sub_agents': [scripted_team(sub) for sub in agent.sub_agents]}
-            if agent.name in models:
-                update['model'] = models[agent.name]
-            return agent.clone(update=update)
-
-        engine.agent = scripted_team(engine.agent)
+        for node in engine.agent.graph.nodes:
+            if node.name in models:
+                node.model = models[node.name]
         task = panel.ask('Madrid will run short of water next week. Find the best transfer and schedule it once I approve.')
         await _until(lambda: panel.session.turns[-1].approval)
         approval = panel.session.turns[-1].approval
@@ -581,8 +576,9 @@ async def test_16_specialists_read_in_parallel_and_only_the_lead_acts_after_appr
 
         blocked = models['table_analyst'].requests[1].contents[-1].parts[0].function_response.response
         assert 'Specialists only read the page' in blocked['error'], 'a specialist cannot call an action'
-        lead_system = system_text(models['decision_lead'].requests[0])
-        assert 'VLC is inside the storm area' in lead_system and 'ZAZ can send 380' in lead_system
+        question, reports = (content.parts[0].text for content in models['decision_lead'].requests[0].contents)
+        assert '<page_state>' in question and 'Find the best transfer' in question, 'the lead sees the page too'
+        assert 'VLC is inside the storm area' in reports and 'ZAZ can send 380' in reports
 
         with user:
             tables = {t.props.get('title'): t for t in ElementFilter(kind=ui.table)}

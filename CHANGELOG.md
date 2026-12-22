@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **ADK workflows.** `attach(engine=...)` and `AdkEngine` take an ADK `Workflow`, which ADK recommends in place of `SequentialAgent`, `ParallelAgent` and `LoopAgent`, now deprecated. Every agent in the workflow gets the page tools, Glimpse's rules, the page, the question and the conversation so far. Before, a `Workflow` was refused. See [docs/engines.md](docs/engines.md#adk) for how to move, and what is not supported.
+- Glimpse no longer repeats ADK's deprecation warning for `SequentialAgent`, `ParallelAgent` and `LoopAgent` on every question. You still get it once, from your own code, where you create the agent.
+- Example 16 uses a `Workflow`.
+
 ## 0.6.0 (2026-12-21)
 
 - **Follow-up questions.** After each answer, the panel shows up to 3 questions the user might ask next, as buttons like the starter questions of an empty chat. A click asks the question. Only the latest answer has them, and they go away when the next question starts. The model writes them at the end of its answer, in a `<follow_ups>` block that Glimpse takes out before the answer reaches the browser or the history, so they cost a few output tokens and no extra request. On by default: `attach(follow_ups=5)` asks for more, `follow_ups=False` turns them off. With your own `system_prompt=`, add `glimpse.follow_up_rules()` to it to keep them. A custom engine can send its own with `Custom(glimpse.FOLLOW_UPS_EVENT, [...])`. With an ADK agent team and `answer_from=`, only the agents that answer are asked for them. The offline demo engine suggests questions its rules can answer.
