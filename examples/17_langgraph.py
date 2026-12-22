@@ -78,11 +78,13 @@ def sales_team(model: str) -> Any:
     def specialist(name: str, source: str) -> Any:
         return create_agent(chat, name=name, middleware=[glimpse.LangGraphPage(actions=False)], system_prompt=(
             f'You are one specialist on a sales team. Report what the {source} says about the question, in a few '
-            'short lines with exact numbers and [ref:element-id] citations. A lead reads your report and answers.'))
+            'short lines with exact numbers and [ref:element-id] citations. A lead reads your report and answers. The lead '
+            'also converts currency and changes the page, so leave those to it, without saying that you cannot.'))
 
     lead = create_agent(chat, tools=[eur_to_usd], name='lead', middleware=[glimpse.LangGraphPage()], system_prompt=(
         f'{PROMPT} The last messages are reports from two specialists, one on the table and one on the chart. Check '
-        'the numbers you rely on, say so if the reports disagree, and answer the user.'))
+        'the numbers you rely on, say so if the table and the chart disagree, and answer the user. The user does not '
+        'know about the specialists, so do not mention them or their reports.'))
     graph = StateGraph(MessagesState)
     graph.add_node('table_reader', specialist('table_reader', 'table'))
     graph.add_node('chart_reader', specialist('chart_reader', 'chart'))
