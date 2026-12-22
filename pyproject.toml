@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "glimpse-ai"
-version = "0.7.0"
+version = "0.8.0"
 description = "Add an AI assistant that can see the page to your NiceGUI app, in one line."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -40,15 +40,16 @@ adk = ["google-adk>=2.14,<3"]
 # import mcp without declaring it.
 litellm = ["google-adk>=2.14,<3", "litellm>=1.84,<2", "mcp>=2.4,<3"]
 # LangChain agents and LangGraph graphs. Add the package for your model, such as langchain-anthropic.
-langgraph = ["langchain>=1.2.13,<2", "langgraph>=1.1,<2"]
+# LangChain 1.3.9 fixes CVE-2026-55443, in parts Glimpse does not use but an agent might.
+langgraph = ["langchain>=1.3.9,<2", "langgraph>=1.2.4,<2"]
 dev = [
     "ag-ui-protocol>=1.0",
     "anthropic[vertex]>=2.3,<3",
     "google-adk>=2.14,<3",
     "google-genai>=2.34,<3",
-    "langchain>=1.2.13,<2",
+    "langchain>=1.3.9,<2",
     "langchain-anthropic>=1,<2",
-    "langgraph>=1.1,<2",
+    "langgraph>=1.2.4,<2",
     "litellm>=1.84,<2",
     "matplotlib",
     "mcp>=2.4,<3",

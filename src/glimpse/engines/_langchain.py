@@ -27,7 +27,7 @@ from ._agents import ToolBudget
 try:
     from langchain.agents.middleware import AgentMiddleware
 except ImportError as error:
-    raise ImportError('LangGraphPage needs LangChain 1.2.13 or later. Run: pip install "glimpse-ai[langgraph]"') from error
+    raise ImportError('LangGraphPage needs LangChain 1.3.9 or later. Run: pip install "glimpse-ai[langgraph]"') from error
 
 LOOP_TIMEOUT = 5.0
 """Seconds the app's event loop may stay blocked before a page tool in a worker thread gives up on it."""
