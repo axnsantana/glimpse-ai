@@ -162,7 +162,7 @@ With [screenshots](screenshots.md), pass `vision=True` to `attach()` for your ow
 
 [Example 17](../examples/17_langgraph.py) has a single agent and a team, both with a page action.
 
-**Limits.** The graph's state needs a `messages` key. A graph that pauses with `interrupt()`, which LangChain's human-in-the-loop middleware does, is not supported: use a page action, which has its own approval step. In async nodes and tools, call agents with `await agent.ainvoke(...)`: `invoke()` there freezes any app, and a page tool in it fails after 5 seconds with an error that says so. LangChain 1.2.13 or later is required. Tools you give your agent are yours to secure.
+**Limits.** The graph's state needs a `messages` key. A graph that pauses with `interrupt()`, which LangChain's human-in-the-loop middleware does, is not supported: use a page action, which has its own approval step. In async nodes and tools, call agents with `await agent.ainvoke(...)`: `invoke()` there freezes any app, and a page tool in it fails after 5 seconds with an error that says so. LangChain 1.2.13 or later is required. LangChain's model classes retry a rate-limited or busy provider on their own, and the user sees "Still working" meanwhile, which can take minutes on a free tier. Set `max_retries` on your model to give up sooner. Tools you give your agent are yours to secure.
 
 ## Your own
 
