@@ -142,9 +142,9 @@ graph.add_edge(START, 'reader').add_edge('reader', 'writer')
 glimpse.attach(engine=glimpse.LangGraphEngine(graph.compile(), answer_from=['writer']))
 ```
 
-`answer_from` takes the names of agents or of the graph's nodes. The others appear as progress ("reader is working"). An agent that another one calls as a tool sees the page, the question and the conversation too, in front of what its caller wrote. Name your agents with `name=`: LangGraph reports an unnamed one under its caller's name.
+`answer_from` takes the names of agents or of the graph's nodes. The others appear as progress ("reader is working"). An agent that another one calls as a tool sees the page, the question and the conversation too, in front of what its caller wrote. What earlier agents wrote reaches the next one as a labelled report, not as its own words, because a model whose conversation ends with its own text often takes the question as answered. The results of page tools are left out of these reports: each agent can read the page itself. Name your agents with `name=`: LangGraph reports an unnamed one under its caller's name.
 
-**Agents that take no middleware**, such as hand-written graphs, get the page through a function that builds the graph. It runs for each question, so create models and clients outside it:
+**Agents that take no middleware**, such as hand-written graphs, get the page through a function that builds the graph. It runs for each question, so create models and clients outside it. In a team built this way, pass one agent's text to the next as a user message, as `LangGraphPage` does:
 
 ```python
 def build(tools, rules):

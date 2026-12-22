@@ -41,7 +41,7 @@ from .images import Image, ImageError
 from .page import ElementSnapshot, PageContext
 from .sanitize import render_safe
 from .telemetry import SessionTelemetry, TurnTrace
-from .tools import Tool, ToolInputError, look_at_tool
+from .tools import READ_TOOL_NAMES, Tool, ToolInputError, look_at_tool
 
 log = logging.getLogger('glimpse')
 
@@ -435,7 +435,8 @@ class ChatSession:
                 if turn.text.strip():
                     turn.before_tools.append(split_follow_ups(turn.text)[0].strip())
                 turn.text, turn.status = '', 'thinking'
-                turn.progress = f'Reading more of the page ({event.tool_call_name})'
+                name = event.tool_call_name
+                turn.progress = f'{"Reading more of the page" if name in READ_TOOL_NAMES else "Working"} ({name})'
                 self._render(turn, force=True)
             elif isinstance(event, ToolCallResult):
                 pass
@@ -457,6 +458,9 @@ class ChatSession:
         turn.text, written = split_follow_ups(turn.text, page.follow_ups or DEFAULT_FOLLOW_UPS)
         if not turn.follow_ups_sent:
             turn.follow_ups = written if page.follow_ups else []
+        if turn.status != 'error' and not turn.text.strip() and not turn.actions:
+            log.warning('Glimpse: the engine finished without writing an answer.')
+            turn.status, turn.error = 'error', 'The assistant finished without writing an answer. Please try again.'
         self._report_usage(turn, usage)
 
     async def _stream(self, turn: Turn, messages: list[Message], page: PageContext) -> AsyncIterator[Any]:
