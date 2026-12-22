@@ -8,7 +8,8 @@ messages and a page snapshot into a stream. This example shows three forms:
 /           A plain async generator of str, the shortest engine.
 /protocol   A class implementing the Engine protocol, emitting rich events.
 /adapter    A thin adapter around an agent framework. FakeAgent stands in for
-            your framework, for example Google ADK or LangGraph.
+            your framework, for example CrewAI or your own. Google ADK and LangGraph
+            have built-in engines: see examples 11 and 17.
 """
 
 import asyncio

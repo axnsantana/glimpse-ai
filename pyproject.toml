@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Alex Santana" }]
-keywords = ["nicegui", "ai", "assistant", "llm", "dashboard", "vertex-ai", "adk", "mcp", "opentelemetry"]
+keywords = ["nicegui", "ai", "assistant", "llm", "dashboard", "vertex-ai", "adk", "langgraph", "langchain", "mcp", "opentelemetry"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -39,11 +39,16 @@ adk = ["google-adk>=2.14,<3"]
 # This range is wider, so that it also installs next to glimpse-ai[openai]. Older LiteLLM versions
 # import mcp without declaring it.
 litellm = ["google-adk>=2.14,<3", "litellm>=1.84,<2", "mcp>=2.4,<3"]
+# LangChain agents and LangGraph graphs. Add the package for your model, such as langchain-anthropic.
+langgraph = ["langchain>=1.2.13,<2", "langgraph>=1.1,<2"]
 dev = [
     "ag-ui-protocol>=1.0",
     "anthropic[vertex]>=2.3,<3",
     "google-adk>=2.14,<3",
     "google-genai>=2.34,<3",
+    "langchain>=1.2.13,<2",
+    "langchain-anthropic>=1,<2",
+    "langgraph>=1.1,<2",
     "litellm>=1.84,<2",
     "matplotlib",
     "mcp>=2.4,<3",

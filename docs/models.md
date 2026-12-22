@@ -13,7 +13,7 @@ You choose the model, and Glimpse does not depend on any cloud service of its ow
 | `openai:gpt-5` | OpenAI | The `openai` package | `OPENAI_API_KEY` |
 | `ollama:llama3.2` | A local Ollama server | The `openai` package | None |
 
-The extras install the right packages: `.[anthropic]`, `.[vertex]`, `.[gemini]`, `.[openai]`, `.[adk]` for the [ADK engine](engines.md#adk), and `.[litellm]` for ADK agents that use ADK's `LiteLlm`.
+The extras install the right packages: `.[anthropic]`, `.[vertex]`, `.[gemini]`, `.[openai]`, `.[adk]` for the [ADK engine](engines.md#adk), `.[litellm]` for ADK agents that use ADK's `LiteLlm`, and `.[langgraph]` for the [LangGraph engine](engines.md#langgraph), next to the LangChain package for your model, such as `langchain-anthropic`.
 
 Any other OpenAI-compatible server (vLLM, LM Studio, a gateway) works with no special handling:
 

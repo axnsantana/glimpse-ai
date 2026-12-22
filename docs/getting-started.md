@@ -5,7 +5,7 @@ Glimpse adds an assistant in a side panel to a NiceGUI app. It answers questions
 ## Install
 
 ```bash
-pip install "glimpse-ai[anthropic]"    # or [vertex] for Vertex AI, [gemini], [openai] for OpenAI and local models, [adk], [litellm] for ADK on OpenAI-compatible APIs
+pip install "glimpse-ai[anthropic]"    # or [vertex] for Vertex AI, [gemini], [openai] for OpenAI and local models, [adk], [litellm] for ADK on OpenAI-compatible APIs, [langgraph]
 pip install "glimpse-ai[otel]"         # optional: OpenTelemetry traces and metrics
 pip install "glimpse-ai[mcp]"          # optional: let agents such as Claude Code use your pages
 ```
@@ -45,7 +45,7 @@ For Vertex AI, use your Google credentials instead of a key, and name the projec
 glimpse.attach(model='vertex:claude-opus-5-5', project='my-project', location='global')
 ```
 
-To have answers checked before they are shown, or to use your own Google ADK agent, see [engines.md](engines.md).
+To have answers checked before they are shown, or to use your own Google ADK or LangGraph agent, see [engines.md](engines.md).
 
 With no credentials, Glimpse runs in **offline demo mode**: it answers from simple keyword rules over the page, and the panel shows a banner saying so. This lets you try the examples without a key. It is not a replacement for a model.
 

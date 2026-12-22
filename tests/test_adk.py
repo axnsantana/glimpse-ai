@@ -379,7 +379,7 @@ async def test_adk_agents_with_unknown_models_are_not_offered_images_unless_visi
 def test_images_spend_the_same_tool_budget_as_text():
     from glimpse.engines import adk
 
-    budget = adk._ToolBudget(1000)
+    budget = adk.ToolBudget(1000)
     budget.fit('x' * 400)
     left = budget.remaining
     assert not budget.take(left + 1), 'an image that does not fit is left out, and costs nothing'

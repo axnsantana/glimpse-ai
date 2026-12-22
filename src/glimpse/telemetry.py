@@ -301,7 +301,8 @@ class SessionTelemetry:
 
 
 def _engine_name(engine: Any) -> str:
-    names = {'DirectEngine': 'direct', 'CouncilEngine': 'council', 'AdkEngine': 'adk', 'OfflineEngine': 'offline'}
+    names = {'DirectEngine': 'direct', 'CouncilEngine': 'council', 'AdkEngine': 'adk',
+             'LangGraphEngine': 'langgraph', 'OfflineEngine': 'offline'}
     return names.get(type(engine).__name__, 'custom')
 
 

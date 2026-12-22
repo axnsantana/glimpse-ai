@@ -519,7 +519,8 @@ async def test_tool_results_cannot_blow_the_budget():
         [TextMessageContent('End'), RoundResult()],
     )
     turn = await run(session_with(DirectEngine('m', provider=provider), table_page(), budget=6000))
-    assert turn.status == 'done', turn.error
+    # This model asks for more rows even with its tools off, so the loop ends before it writes anything.
+    assert 'without writing an answer' in turn.error
     from glimpse.tokens import estimate_tokens
 
     results = [result for round_results in provider.record['results'] for result in round_results]

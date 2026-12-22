@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **LangGraph and LangChain agents.** `attach(engine=...)` takes a compiled LangGraph graph or an agent from LangChain's `create_agent`. Add `middleware=[glimpse.LangGraphPage()]` to an agent, and it gets the page tools, your page actions with their approval cards, and Glimpse's rules for page data. `glimpse.LangGraphEngine` adds `answer_from=` for teams, and `build=` for graphs that take no middleware. `engine="langgraph"` builds one agent from `model=`. LangSmith gets nothing from these questions unless you pass `langsmith=True`, because its traces hold the page text. Install with `pip install "glimpse-ai[langgraph]"`. See [docs/engines.md](docs/engines.md#langgraph) and example 17.
+- **An empty answer says so.** When an engine finishes without any text and without having acted, the panel now shows "The assistant finished without writing an answer. Please try again.", and the server log has a warning. Before, it showed nothing.
+- While a page action or your agent's own tool runs, the panel says "Working" rather than "Reading more of the page".
+
 ## 0.7.0 (2026-12-22)
 
 - **ADK workflows.** `attach(engine=...)` and `AdkEngine` take an ADK `Workflow`, which ADK recommends in place of `SequentialAgent`, `ParallelAgent` and `LoopAgent`, now deprecated. Every agent in the workflow gets the page tools, Glimpse's rules, the page, the question and the conversation so far. Before, a `Workflow` was refused. See [docs/engines.md](docs/engines.md#adk) for how to move, and what is not supported.

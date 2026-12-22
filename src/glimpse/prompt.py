@@ -55,7 +55,7 @@ def default_system_prompt(page: PageContext | None = None) -> str:
     return prompt
 
 
-_FENCE_NAMES = 'page_state|developer_context|tool_result|draft|critique|follow_ups'
+_FENCE_NAMES = 'page_state|developer_context|tool_result|draft|critique|follow_ups|agent_report'
 _FENCE_PATTERN = re.compile(rf'<(\s*/?\s*(?:{_FENCE_NAMES}))', re.IGNORECASE)
 
 

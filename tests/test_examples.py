@@ -661,3 +661,63 @@ async def test_15_an_agent_reads_filters_and_asks_before_flagging(open_example):
             rows = text_of(await client.call_tool('get_rows', {'element_id': next(
                 element.id for element in session.turns[-1].page.elements if element.kind == 'table')}))
         assert '"order": "SO-1003", "region": "EMEA", "amount": 161, "flagged": "Late"' in rows
+
+
+# 17: LangGraph.
+
+
+async def test_17_without_a_key_the_page_runs_and_says_the_agents_are_off(open_example):
+    async with open_example('17') as user:
+        await user.open('/')
+        await user.should_see('The agents are off')
+        turn = await ask(panel_of(user), 'Which region has the highest actual?')
+        assert turn.status == 'done' and 'Sales against target' in turn.page.rendered
+
+
+async def _ask_17(open_example, monkeypatch, path: str, models: list) -> None:
+    import langchain.chat_models
+    from nicegui import ElementFilter, ui
+
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-key')
+    monkeypatch.setattr(langchain.chat_models, 'init_chat_model', lambda _name: models[0])
+    async with open_example('17') as user:
+        await user.open(path)
+        panel = panel_of(user)
+        task = panel.ask('Set the Americas target to 580.')
+        await _until(lambda: panel.session.turns[-1].approval)
+        with user:
+            table = next(iter(ElementFilter(kind=ui.table)))
+        assert table.rows[1]['target'] == 610, 'nothing changes before the user approves'
+        panel.session.resolve_approval(panel.session.turns[-1].approval['id'], True)
+        await task
+        await asyncio.sleep(0.01)
+        turn = panel.session.turns[-1]
+        assert turn.status == 'done' and turn.text == 'The target is 580.', turn.error
+        assert table.rows[1]['target'] == 580
+        assert await panel.session.undo(turn.id, 0)
+        await asyncio.sleep(0.01)
+        assert table.rows[1]['target'] == 610
+
+
+async def test_17_one_agent_acts_after_approval(open_example, monkeypatch):
+    import pytest
+
+    pytest.importorskip('langchain')
+    from .test_langgraph import scripted
+
+    model = scripted(('set_target', {'region': 'Americas', 'target': 580}), ['The target is 580.'])
+    await _ask_17(open_example, monkeypatch, '/', [model])
+    assert {'eur_to_usd', 'get_rows', 'set_target'} <= set(model.requests[0][1])
+
+
+async def test_17_specialists_read_and_only_the_lead_acts(open_example, monkeypatch):
+    import pytest
+
+    pytest.importorskip('langchain')
+    from .test_langgraph import scripted
+
+    # The specialists run at the same time and share the model, so both of their scripts are the same.
+    model = scripted(['A report.'], ['A report.'], ('set_target', {'region': 'Americas', 'target': 580}),
+                     ['The target is 580.'])
+    await _ask_17(open_example, monkeypatch, '/team', [model])
+    assert ['set_target' in tools for _, tools in model.requests] == [False, False, True, True]

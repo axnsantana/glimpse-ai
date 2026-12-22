@@ -224,6 +224,7 @@ ui.run()</pre>
       <dt>Direct</dt><dd>One model answers and reads more of the page through tools. The default</dd>
       <dt>Council</dt><dd>A second model checks each answer against the page before the user sees it</dd>
       <dt>ADK</dt><dd>Your Google ADK agent, as it is, with the page tools added</dd>
+      <dt>LangGraph</dt><dd>Your LangGraph or LangChain agent, with one line of middleware for the page tools</dd>
       <dt>Your own</dt><dd>Any async generator. Capture, budgets and sanitizing still apply</dd>
     </dl>
   </div>
@@ -338,6 +339,7 @@ glimpse.attach(<span class="hl">engine=my_engine</span>)</pre>
     <li><span class="n">14</span><div><a href="https://github.com/axnsantana/glimpse-ai/blob/main/examples/14_screenshots.py">Screenshots</a><span class="d">The assistant looks at a map, a 3D scene and a chart it cannot read as data</span></div></li>
     <li><span class="n">15</span><div><a href="https://github.com/axnsantana/glimpse-ai/blob/main/examples/15_mcp.py">Agents through MCP</a><span class="d">Claude Code or another agent uses the page, with the same tools and approval cards</span></div></li>
     <li><span class="n">16</span><div><a href="https://github.com/axnsantana/glimpse-ai/blob/main/examples/16_decision_room.py">Decision room</a><span class="d">A team of ADK agents reads a map, charts and tables, and applies a decision once the user approves</span></div></li>
+    <li><span class="n">17</span><div><a href="https://github.com/axnsantana/glimpse-ai/blob/main/examples/17_langgraph.py">LangGraph</a><span class="d">Your own LangGraph agent, and a team of them, on a page they can read and change</span></div></li>
   </ol>
 </section>
 
@@ -358,7 +360,7 @@ glimpse.attach(<span class="hl">engine=my_engine</span>)</pre>
       <h3>Not yet</h3>
       <ul>
         <li>OpenAI, Claude on Vertex AI and local models have only run against a local imitation of their APIs. Gemini has answered real questions in hand testing, but has not been scored</li>
-        <li>The council and ADK engines have run with scripted models only, and the council is not yet measured against a single model. The council only reads</li>
+        <li>The council and LangGraph engines have run with scripted models only, and the council is not yet measured against a single model. The council only reads</li>
         <li>Agents through MCP were tried with Claude Code only, not yet Claude Desktop or Cursor</li>
         <li>Tested behind nginx only, not yet behind Caddy, Traefik or a cloud load balancer</li>
         <li>No other UI frameworks</li>
