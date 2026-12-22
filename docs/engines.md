@@ -85,13 +85,28 @@ For each question, the adapter:
 - **Starts a new in-memory ADK session** holding the conversation so far as text, with the page state in the last message. Glimpse keeps and budgets the history, so one agent serves every user without sharing state.
 - **Maps ADK events onto Glimpse events.** Text streams, tool calls show as progress and in the inspector, and token usage is summed. No ADK type reaches the panel.
 
-With a pipeline such as a `SequentialAgent`, every agent's text is shown by default. Pass `answer_from=['writer']` to show only the agents you name, and the others appear as progress ("researcher is working").
+For a team, pass an ADK `Workflow`:
+
+```python
+from google.adk.workflow import JoinNode, Workflow
+
+team = Workflow(name='team', edges=[
+    ('START', (table_reader, chart_reader), JoinNode(name='reports'), writer),
+])
+glimpse.attach(engine=glimpse.AdkEngine(team, answer_from=['writer']))
+```
+
+A tuple runs its agents at the same time, and `JoinNode` waits for all of them. ADK gives each agent in a workflow only the output of the node before it, so Glimpse puts the conversation, the page and the question in front of that: every agent sees them, as in an agent tree. Each agent's request therefore carries the page state, which counts toward the cost.
+
+**Moving from `SequentialAgent` and `ParallelAgent`.** ADK has deprecated both, and `LoopAgent`, in favour of `Workflow`, and says it will remove them. They still work with Glimpse. `SequentialAgent(sub_agents=[a, b])` becomes `Workflow(name=..., edges=[('START', a, b)])`, and `ParallelAgent(sub_agents=[a, b])` becomes the tuple `(a, b)` in an edge, followed by a `JoinNode`. An agent then gets the previous reports as its input, so `output_key` and `{key}` in instructions are no longer needed, though they still work.
+
+With a pipeline, every agent's text is shown by default. Pass `answer_from=['writer']` to show only the agents you name, and the others appear as progress ("researcher is working").
 
 With [screenshots](screenshots.md) on, `look_at` sends the image to the agent inside the function response. It is offered when every `LlmAgent` in your agent names a Claude or Gemini model, or when you pass `vision=True` to `attach()`.
 
-[Example 16](../examples/16_decision_room.py) is a fuller team: three specialists read the map, the charts and the tables at the same time in a `ParallelAgent`, and a decision lead weighs their reports and calls a page action, which the user approves. A `before_tool_callback` keeps the specialists to the read tools, and `answer_from=['decision_lead']` shows only the lead's answer. It also shows how to use an OpenAI-compatible provider, Neuralwatt, through ADK's `LiteLlm` (`pip install "glimpse-ai[litellm]"`): Glimpse cannot tell whether such a model takes images, so the example passes `vision=True`.
+[Example 16](../examples/16_decision_room.py) is a fuller team: three specialists read the map, the charts and the tables at the same time in a `Workflow`, and a decision lead weighs their reports and calls a page action, which the user approves. A `before_tool_callback` keeps the specialists to the read tools, and `answer_from=['decision_lead']` shows only the lead's answer. It also shows how to use an OpenAI-compatible provider, Neuralwatt, through ADK's `LiteLlm` (`pip install "glimpse-ai[litellm]"`): Glimpse cannot tell whether such a model takes images, so the example passes `vision=True`.
 
-**Limits.** Only agent trees built from `sub_agents` get the page tools. ADK 2's graph `Workflow` API, which ADK now recommends in place of `SequentialAgent` and `ParallelAgent`, is not supported yet: those two still work, with a deprecation warning. Sessions, memory and artifact services you configure on a `Runner` are not used, because Glimpse runs the agent itself. Tools you give your agent are yours to secure: Glimpse sanitizes what the agent writes, not what your tools do.
+**Limits.** Agents in a `sub_agents` tree or a workflow's `edges` get the page tools, but agents that your own node functions start with `ctx.run_node()` do not. Only text from agents is shown as the answer, so end a workflow with an agent rather than a function. A workflow that pauses to ask the user something (`RequestInput`) is not supported: use a [page action](actions.md), which has its own approval step. Sessions, memory and artifact services you configure on a `Runner` are not used, because Glimpse runs the agent itself. Tools you give your agent are yours to secure: Glimpse sanitizes what the agent writes, not what your tools do.
 
 ## Your own
 

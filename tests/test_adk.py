@@ -384,3 +384,115 @@ def test_images_spend_the_same_tool_budget_as_text():
     left = budget.remaining
     assert not budget.take(left + 1), 'an image that does not fit is left out, and costs nothing'
     assert budget.take(left) and budget.remaining == 0
+
+
+# ADK Workflow, which replaces the deprecated SequentialAgent and ParallelAgent.
+
+
+def _texts(request) -> list[str]:
+    return [''.join(part.text or '' for part in content.parts or ()) for content in request.contents]
+
+
+async def test_every_agent_in_a_workflow_gets_the_page_the_question_and_the_history():
+    from google.adk.workflow import JoinNode, Workflow
+
+    readers = {name: scripted(text_reply(f'{name} report'), text_reply(f'{name} again')) for name in ('left', 'right')}
+    writer = scripted(call_reply('get_rows', {'element_id': 'table-1'}), text_reply('First answer.'),
+                      text_reply('Second answer.'))
+    seen = []
+    agents = tuple(LlmAgent(name=name, model=model, before_model_callback=lambda **kwargs: seen.append(kwargs) or None)
+                   for name, model in readers.items())
+    workflow = Workflow(name='team', edges=[
+        ('START', agents, JoinNode(name='reports'), LlmAgent(name='writer', model=writer, instruction='Write it.'))])
+    engine = as_engine(AdkEngine(workflow, answer_from=['writer']))
+    turn, progress, session = await run(engine, 'Question one?')
+    assert turn.status == 'done', turn.error
+    assert turn.text == 'First answer.'
+    assert 'left is working' in progress and 'team is working' not in progress
+    page_and_question, reports = _texts(writer.requests[0])
+    assert '<page_state>' in page_and_question and 'Question one?' in page_and_question
+    assert json.loads(reports) == {'left': 'left report', 'right': 'right report'}
+    assert len(writer.requests[1].contents) == 4, 'the page is not added twice after a tool call'
+    assert system_text(writer.requests[0]).startswith(DEFAULT_SYSTEM_PROMPT)
+    assert 'Write it.' in system_text(writer.requests[0])
+
+    turn, _, _ = await run(engine, 'Question two?', session)
+    assert turn.text == 'Second answer.', turn.error
+    for model in (*readers.values(), writer):
+        first, answer, now, *_ = _texts(model.requests[-1])
+        assert (first, answer) == ('Question one?', 'First answer.')
+        assert '<page_state>' in now and 'Question two?' in now
+        assert 'get_rows' in declared_tools(model.requests[-1])
+    assert len(seen) == 4, 'your own callbacks still run'
+    assert all(not getattr(node, 'tools', ()) for node in workflow.graph.nodes), 'your workflow is not changed'
+
+
+async def test_nested_workflows_and_parallel_workers_get_the_page():
+    from google.adk.workflow import Workflow
+
+    def split(node_input: Any) -> list[str]:
+        return ['one', 'two']
+
+    worker, last = scripted(text_reply('w1'), text_reply('w2')), scripted(text_reply('Done.'))
+    inner = Workflow(name='inner', edges=[('START', split, LlmAgent(name='worker', model=worker, parallel_worker=True))])
+    engine = AdkEngine(Workflow(name='outer', edges=[('START', inner, LlmAgent(name='last', model=last))]),
+                       answer_from=['last'])
+    turn, _, _ = await run(engine)
+    assert turn.status == 'done' and turn.text == 'Done.', turn.error
+    assert sorted(_texts(request)[-1] for request in worker.requests) == ['one', 'two']
+    for request in (*worker.requests, *last.requests):
+        assert '<page_state>' in _texts(request)[0] and 'get_rows' in declared_tools(request)
+
+
+async def test_a_workflow_with_a_loop_keeps_its_routes():
+    from google.adk.events import Event
+    from google.adk.workflow import Workflow
+
+    draft = scripted(text_reply('Draft.'), text_reply('Better.'))
+    rounds = []
+
+    def check(node_input: Any) -> Event:
+        rounds.append(node_input)
+        return Event(route='again' if len(rounds) == 1 else 'done', output=node_input)
+
+    writer, last = LlmAgent(name='writer', model=draft), LlmAgent(name='last', model=scripted(text_reply('Final.')))
+    turn, _, _ = await run(AdkEngine(Workflow(name='loop', edges=[
+        ('START', writer, check), (check, {'again': writer, 'done': last})]), answer_from=['last']))
+    assert turn.status == 'done' and turn.text == 'Final.', turn.error
+    assert len(draft.requests) == 2 and len(rounds) == 2
+
+
+async def test_workflows_are_checked_for_images_like_agent_trees():
+    from google.adk.workflow import Workflow
+
+    def team(second: Any) -> AdkEngine:
+        return AdkEngine(Workflow(name='team', edges=[
+            ('START', LlmAgent(name='a', model='claude-opus-5-5'), LlmAgent(name='b', model=second))]))
+
+    assert team('gemini-3.5-flash').image_family == 'claude'
+    assert team(scripted()).image_family == ''
+    assert isinstance(resolve_engine(team('gemini-3.5-flash').agent), AdkEngine), 'attach(engine=workflow) works'
+
+
+@pytest.mark.allow_error_logs
+async def test_model_errors_inside_a_workflow_become_safe_messages():
+    from google.adk.workflow import Workflow
+    from google.genai import errors
+
+    failure = errors.ClientError(429, {'error': {'code': 429, 'message': 'internal detail secret', 'status': 'X'}})
+    turn, _, _ = await run(AdkEngine(Workflow(name='team', edges=[
+        ('START', LlmAgent(name='analyst', model=scripted(failure)))])))
+    assert turn.status == 'error' and 'rate limiting' in turn.error and 'secret' not in turn.error
+
+
+async def test_questions_do_not_repeat_the_deprecation_warning_of_your_agent():
+    import warnings
+
+    with pytest.warns(DeprecationWarning, match='SequentialAgent is deprecated'):
+        pipeline = SequentialAgent(name='pipeline', sub_agents=[
+            LlmAgent(name='analyst', model=scripted(text_reply('Hi.')))])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        turn, _, _ = await run(AdkEngine(pipeline))
+    assert turn.text == 'Hi.', turn.error
+    assert not [str(w.message) for w in caught if 'Agent is deprecated' in str(w.message)]

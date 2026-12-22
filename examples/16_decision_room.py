@@ -16,10 +16,10 @@ the east coast, and Madrid will run short next week. No single widget holds the 
 - and only the map shows which warehouse the storm cuts off. It has no readable data, so the
   agent that reads it looks at an image of it, with screenshots="unreadable".
 
-Four ADK agents share the work. Three specialists read their own kind of evidence at the same time
-(a ParallelAgent), each with Glimpse's read tools, and none of them can change the page. A decision
-lead then weighs their findings, checks the numbers it relies on, recommends one transfer, and
-calls schedule_transfer. That action changes app state, so the user approves it on a card first.
+Four ADK agents share the work. An ADK Workflow starts three specialists at the same time. Each
+reads its own kind of evidence with Glimpse's read tools, and none of them can change the page. A
+decision lead then weighs their findings, checks the numbers it relies on, recommends one transfer,
+and calls schedule_transfer. That action changes app state, so the user approves it on a card first.
 The page updates, and Undo puts it back. Only the lead's text is the answer: the specialists show
 as progress ("map_analyst is working"), and "What the assistant saw" lists every agent's tool calls.
 
@@ -110,17 +110,16 @@ MAP_ANALYST = (
 
 DECISION_LEAD = (
     'You are the decision lead of a supply planning team. Three specialists have read the page for you, and '
-    'their reports are below. Use them to recommend one stock transfer that covers Madrid\'s demand for the 7 '
-    f'days from 21 Dec to 27 Dec, ships on time, keeps every sending warehouse at {SAFETY_DAYS} or more days of '
-    f'cover, and costs least. Send whole trucks of {PALLETS_PER_TRUCK} pallets. Check any number you rely on with '
+    'their reports are in the message after the question. Use them to recommend one stock transfer that covers '
+    f'Madrid\'s demand for the 7 days from 21 Dec to 27 Dec, ships on time, keeps every sending '
+    f'warehouse at {SAFETY_DAYS} or more days of cover, and costs least. Send whole trucks of '
+    f'{PALLETS_PER_TRUCK} pallets. Check any number you rely on with '
     'the page tools, and say so if the reports disagree with each other or with the page.\n\n'
     'Answer in this order: the decision in one sentence; the evidence, one short line each for the map, the '
     'charts and the tables, with [ref:element-id] citations; the options you ruled out and why.\n\n'
     'If the user asked you to schedule or apply the transfer, call schedule_transfer with your recommendation. '
     'The user approves it on a card before it runs. Otherwise end by asking whether to schedule it. After it '
-    'runs, say what changed on the page.\n\nReports from your team:\n\n'
-    '<table_analyst>\n{tables}\n</table_analyst>\n\n<chart_analyst>\n{charts}\n</chart_analyst>\n\n'
-    '<map_analyst>\n{map}\n</map_analyst>')
+    'runs, say what changed on the page.')
 
 
 NEURALWATT_URL = 'https://api.neuralwatt.com/v1'
@@ -154,31 +153,26 @@ def only_read(tool: Any, args: dict, tool_context: Any) -> dict | None:
     return {'error': 'Specialists only read the page. Report your findings, and the decision lead will act.'}
 
 
-def lead_instruction(context: Any) -> str:
-    # A function, so that ADK does not read braces in page text as state keys.
-    state = context.state
-    return DECISION_LEAD.format(tables=state.get('tables', '(no report)'), charts=state.get('charts', '(no report)'),
-                                map=state.get('map', '(no report)'))
-
-
 def decision_team(model: str, specialist_model: str | None = None) -> Any:
     """Three specialists read in parallel, then the lead decides and acts."""
-    from google.adk.agents import LlmAgent, ParallelAgent, SequentialAgent
+    from google.adk.agents import LlmAgent
+    from google.adk.workflow import JoinNode, Workflow
 
     lead, specialist = adk_model(model), adk_model(specialist_model or model)
 
-    def analyst(name: str, instruction: str, key: str, description: str) -> Any:
-        return LlmAgent(name=name, model=specialist, instruction=instruction, output_key=key, description=description,
+    def analyst(name: str, instruction: str, description: str) -> Any:
+        return LlmAgent(name=name, model=specialist, instruction=instruction, description=description,
                         before_tool_callback=only_read)
 
-    evidence = ParallelAgent(name='evidence_team', sub_agents=[
-        analyst('table_analyst', TABLE_ANALYST, 'tables', 'Reads the inventory and lanes tables.'),
-        analyst('chart_analyst', CHART_ANALYST, 'charts', 'Reads the demand, stock and trucks charts.'),
-        analyst('map_analyst', MAP_ANALYST, 'map', 'Looks at the network map.'),
-    ])
-    decision_lead = LlmAgent(name='decision_lead', model=lead, instruction=lead_instruction,
+    specialists = (
+        analyst('table_analyst', TABLE_ANALYST, 'Reads the inventory and lanes tables.'),
+        analyst('chart_analyst', CHART_ANALYST, 'Reads the demand, stock and trucks charts.'),
+        analyst('map_analyst', MAP_ANALYST, 'Looks at the network map.'),
+    )
+    decision_lead = LlmAgent(name='decision_lead', model=lead, instruction=DECISION_LEAD,
                              description='Weighs the evidence, recommends a decision and applies it once approved.')
-    return SequentialAgent(name='decision_room', sub_agents=[evidence, decision_lead])
+    # A tuple starts its agents together. JoinNode waits for all of them, and hands the lead their reports by name.
+    return Workflow(name='decision_room', edges=[('START', specialists, JoinNode(name='reports'), decision_lead)])
 
 
 def default_model() -> str | None:

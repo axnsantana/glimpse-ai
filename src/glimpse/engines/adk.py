@@ -19,6 +19,7 @@ from __future__ import annotations
 import inspect
 import json
 import logging
+import warnings
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
 from dataclasses import replace
@@ -51,14 +52,15 @@ INSTALL_MESSAGE = 'Google ADK is not installed on the server. Run: pip install g
 
 
 def is_adk_agent(value: Any) -> bool:
-    """True for an ADK agent, checked without importing ADK."""
-    return any(cls.__module__.startswith('google.adk.') and cls.__name__ == 'BaseAgent' for cls in type(value).__mro__)
+    """True for an ADK agent or Workflow, checked without importing ADK."""
+    return any(cls.__module__.startswith('google.adk.') and cls.__name__ in ('BaseAgent', 'Workflow')
+               for cls in type(value).__mro__)
 
 
 class AdkEngine:
     """Runs a Google ADK agent for each question, with the page's tools.
 
-    :param agent: your ADK agent, any BaseAgent. Leave it out to have Glimpse build one LlmAgent from model
+    :param agent: your ADK agent, any BaseAgent, or an ADK Workflow. Leave it out to have Glimpse build one LlmAgent from model
     :param model: for a built agent, "vertex:gemini-flash-latest", "vertex:claude-opus-5-5",
         "gemini:gemini-flash-latest" or "anthropic:claude-opus-5-5"
     :param system_prompt: the built agent's instruction. Default: Glimpse's own prompt
@@ -88,7 +90,7 @@ class AdkEngine:
         if agent is None and model is None:
             raise ValueError('AdkEngine needs an ADK agent, or a model to build one from.')
         if agent is not None and not is_adk_agent(agent):
-            raise TypeError(f'{agent!r} is not an ADK agent. Pass a google.adk agent, or use model=.')
+            raise TypeError(f'{agent!r} is not an ADK agent. Pass a google.adk agent or Workflow, or use model=.')
         if agent is None:
             provider, _ = parse_model(model)
             if provider not in ('gemini', 'vertex', 'anthropic'):
@@ -172,9 +174,12 @@ class AdkEngine:
                                                      'location': cloud.location})
         return Gemini(model=name, client_kwargs={'api_key': self.api_key} if self.api_key else None)
 
-    def _agent_for(self, page: PageContext, tools: list[Any]) -> Any:
-        """A copy of the agent tree with the page's tools, so the original is never changed."""
-        from google.adk.agents import LlmAgent
+    def _agent_for(self, page: PageContext, tools: list[Any], conversation: list[Any]) -> Any:
+        """A copy of the agent tree or workflow with the page's tools, so the original is never changed.
+
+        :param conversation: the earlier turns and the question with the page, as ADK contents
+        """
+        from google.adk.agents import BaseAgent, LlmAgent
 
         base = self._base_agent()
         if self.agent is None:
@@ -190,20 +195,31 @@ class AdkEngine:
         # Only the agents whose text is the answer suggest follow-up questions.
         quiet_rules = default_system_prompt(replace(page, follow_ups=0)) if self.answer_from else rules
 
+        in_workflow = not isinstance(base, BaseAgent)
+
         def with_page(agent: Any) -> Any:
+            if not isinstance(agent, BaseAgent):
+                return _copy_node(agent, with_page)
             update: dict[str, Any] = {'sub_agents': [with_page(sub) for sub in agent.sub_agents]}
             if isinstance(agent, LlmAgent):
                 update['tools'] = [*agent.tools, *tools]
+                if in_workflow:
+                    update['before_model_callback'] = [_conversation_callback(conversation),
+                                                       *agent.canonical_before_model_callbacks]
                 if self.glimpse_rules:
                     answers = self.answer_from is None or agent.name in self.answer_from
                     update['instruction'] = _with_rules(agent.instruction, rules if answers else quiet_rules)
             return agent.clone(update=update)
 
-        return with_page(base)
+        with warnings.catch_warnings():
+            # Copying a SequentialAgent, ParallelAgent or LoopAgent repeats the deprecation warning its developer
+            # already got when creating it, on every question and from a line that is not theirs.
+            warnings.filterwarnings('ignore', r'(Sequential|Parallel|Loop)Agent is deprecated', DeprecationWarning)
+            return with_page(base)
 
     async def respond(self, messages: list[Message], page: PageContext) -> AsyncIterator[EngineEvent]:
         try:
-            from google.adk.agents import RunConfig
+            from google.adk.agents import BaseAgent, RunConfig
             from google.adk.agents.run_config import StreamingMode
             from google.adk.events import Event
             from google.adk.runners import Runner
@@ -214,18 +230,20 @@ class AdkEngine:
 
         budget = _ToolBudget(page.report.remaining or 0)
         page_tools = [_adk_tool(tool, budget, self.image_family or 'claude') for tool in page.tools]
-        agent = self._agent_for(page, page_tools)
+        # Earlier turns go in as text only, like the other engines. The page goes in the last message.
+        history = [types.Content(role='user' if message.role == 'user' else 'model',
+                                 parts=[types.Part(text=message.content)]) for message in messages[:-1]]
+        question = types.Content(role='user', parts=[types.Part(text=user_turn(page, messages[-1].content))])
+        agent = self._agent_for(page, page_tools, [*history, question])
         sessions = InMemorySessionService()
         session = await sessions.create_session(app_name=APP_NAME, user_id=USER_ID)
-        # Earlier turns go in as text only, like the other engines. The page goes in the last message.
-        for number, message in enumerate(messages[:-1]):
-            role = 'user' if message.role == 'user' else 'model'
+        for number, content in enumerate(history):
             await sessions.append_event(session, Event(
-                invocation_id=f'history-{number // 2}', author='user' if role == 'user' else agent.name,
-                content=types.Content(role=role, parts=[types.Part(text=message.content)])))
-        question = types.Content(role='user', parts=[types.Part(text=user_turn(page, messages[-1].content))])
+                invocation_id=f'history-{number // 2}', author='user' if content.role == 'user' else agent.name,
+                content=content))
 
-        runner = Runner(agent=agent, app_name=APP_NAME, session_service=sessions)
+        root = {'agent' if isinstance(agent, BaseAgent) else 'node': agent}
+        runner = Runner(**root, app_name=APP_NAME, session_service=sessions)
         mapper = _EventMapper(self.answer_from, self.model or getattr(agent, 'name', 'adk'))
         try:
             stream = runner.run_async(user_id=USER_ID, session_id=session.id, new_message=question,
@@ -244,6 +262,54 @@ class AdkEngine:
         finally:
             await runner.close()
         yield mapper.usage()
+
+
+def _copy_node(node: Any, copy: Callable[[Any], Any]) -> Any:
+    """A copy of a workflow node, with copy() applied to the nodes inside it."""
+    from google.adk.workflow import START, Workflow
+
+    if isinstance(node, Workflow) and node.graph is not None:
+        copies: dict[int, Any] = {id(START): START}
+
+        def copied(child: Any) -> Any:
+            # A node with several edges stays one node.
+            if id(child) not in copies:
+                copies[id(child)] = copy(child)
+            return copies[id(child)]
+
+        edges = [edge.model_copy(update={'from_node': copied(edge.from_node), 'to_node': copied(edge.to_node)})
+                 for edge in node.graph.edges]
+        graph = type(node.graph)(edges=edges)
+        graph.validate_graph()  # Also finds the last nodes, whose output is the workflow's.
+        return node.model_copy(update={'graph': graph})
+    inner = getattr(node, '_node', None)
+    if type(node).__name__ == '_ParallelWorker' and inner is not None:
+        # What an agent with parallel_worker=True becomes in a workflow. ADK has no public way to replace its node.
+        worker = node.model_copy()
+        worker._node = copy(inner)
+        return worker
+    return node
+
+
+def _conversation_callback(conversation: list[Any]) -> Callable[..., None]:
+    """Puts the page, the question and the earlier turns in front of what a workflow gives an agent.
+
+    An agent tree shares one session, so every agent in it reads these there. A workflow gives each agent only the
+    output of the node before it, so an agent after the first would answer without the page or the question.
+    """
+    # include_contents cannot say whether the developer wants the history: a workflow sets it to 'none' on its agents.
+    *history, question = conversation
+
+    def add_conversation(callback_context: Any, llm_request: Any) -> None:
+        contents = llm_request.contents
+        found = next((number for number, content in enumerate(contents)
+                      if any(part.text == question.parts[0].text for part in content.parts or ())), None)
+        if found is None:
+            llm_request.contents = [*history, question, *contents]
+        elif found == 0:  # The first agent has the question already, and an agent in chat mode the history too.
+            llm_request.contents = [*history, *contents]
+
+    return add_conversation
 
 
 def _with_rules(instruction: Any, rules: str) -> Any:
@@ -283,7 +349,9 @@ def _llm_agents(agent: Any) -> list[Any]:
     from google.adk.agents import LlmAgent
 
     found = [agent] if isinstance(agent, LlmAgent) else []
-    for sub in getattr(agent, 'sub_agents', ()):
+    graph = getattr(agent, 'graph', None)
+    inner = getattr(agent, '_node', None)
+    for sub in (*getattr(agent, 'sub_agents', ()), *(graph.nodes if graph else ()), *([inner] if inner else ())):
         found += _llm_agents(sub)
     return found
 
@@ -377,7 +445,8 @@ class _EventMapper:
             raise EngineError(_event_error_message(str(event.error_code), event.error_message or ''))
         author = event.author or ''
         shown = self.answer_from is None or author in self.answer_from
-        if author and author != self.last_author and author != 'user':
+        # A workflow's own events, such as a JoinNode's output, have no content and are nobody's work.
+        if event.content and author and author != self.last_author and author != 'user':
             self.last_author = author
             if not shown:
                 out.append(StepStarted(f'{author} is working'))
