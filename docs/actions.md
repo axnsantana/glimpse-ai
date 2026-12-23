@@ -118,4 +118,4 @@ Read the [security notes](security.md#page-actions). In short: Glimpse never giv
 ## Not in this version
 
 - Actions in the council engine.
-- Built-in actions for `ui.table` (sort and filter), Plotly zoom, and widgets with no extractor.
+- Built-in actions for `ui.table` (sort and filter), and for widgets with no extractor.

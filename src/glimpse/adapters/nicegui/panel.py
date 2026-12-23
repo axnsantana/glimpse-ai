@@ -11,7 +11,7 @@ from nicegui.client import Client
 from nicegui.element import Element
 
 from ...config import GlimpseConfig
-from ...engine import Engine
+from ...engine import Engine, system_prompt_of
 from ...images import Image
 from ...page import ElementSnapshot
 from ...session import ChatSession, Turn
@@ -160,8 +160,6 @@ class GlimpsePanel(Element, component='panel.js'):
         turn = next((turn for turn in self.session.turns if turn.id == turn_id), None)
         if turn is None:
             return
-        engine = self.session.engine
         full = self.inspector == 'full'
-        system = getattr(engine, '_system', None)
-        system_prompt = system(turn.page) if full and system and turn.page else ''
+        system_prompt = system_prompt_of(self.session.engine, turn.page) if full and turn.page else ''
         self.run_method('showInspection', turn.inspection(full=full, system_prompt=system_prompt))

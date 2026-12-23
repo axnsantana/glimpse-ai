@@ -24,7 +24,7 @@ from . import telemetry
 from .actions import Action, ActionError, ActionRecord, Undoable, convert_arguments
 from .builder import _redact_page, prepare_request, resolve_budget
 from .config import GlimpseConfig
-from .engine import Engine, EngineError, Message
+from .engine import Engine, EngineError, Message, system_prompt_of
 from .events import (
     USAGE_EVENT,
     Custom,
@@ -410,10 +410,8 @@ class ChatSession:
         )
         turn.question_sent = messages[-1].content
         if trace is not None:
-            system_for = getattr(self.engine, 'system_for', None) or getattr(getattr(self.engine, 'actor', None),
-                                                                              'system_for', None)
-            system = system_for(page) if trace.content == 'full' and callable(system_for) else ''
-            trace.request_built(messages, page, system if isinstance(system, str) else '')
+            system = system_prompt_of(self.engine, page) if trace.content == 'full' else ''
+            trace.request_built(messages, page, system)
         turn.status, turn.progress = 'thinking', 'Thinking'
         self._render(turn, force=True)
 

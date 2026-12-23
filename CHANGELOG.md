@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: `redact=` did not run on section headings.** The titles of tabs, steps, slides and expansions reached the model as they were, for example an expansion titled with a customer's email address. The hook now runs on them too. If you use `redact=`, update.
+- **Fixed: `inspector="full"` did not show the system prompt.** It showed only the developer context. It now shows both, for the direct, council, ADK and LangGraph engines. For your own ADK agent it shows the rules Glimpse adds, not your instruction, and for your own LangGraph graph it shows none. `telemetry=` with `content="full"` records the same prompt for ADK and LangGraph.
+
 ## 0.8.0 (2026-12-22)
 
 - **LangGraph and LangChain agents.** `attach(engine=...)` takes a compiled LangGraph graph or an agent from LangChain's `create_agent`. Add `middleware=[glimpse.LangGraphPage()]` to an agent, and it gets the page tools, your page actions with their approval cards, and Glimpse's rules for page data. `glimpse.LangGraphEngine` adds `answer_from=` for teams, and `build=` for graphs that take no middleware. `engine="langgraph"` builds one agent from `model=`. LangSmith gets nothing from these questions unless you pass `langsmith=True`, because its traces hold the page text. Install with `pip install "glimpse-ai[langgraph]"`. See [docs/engines.md](docs/engines.md#langgraph) and example 17.

@@ -130,6 +130,10 @@ class CouncilEngine:
     def system_prompt(self) -> str | Callable[[PageContext], str] | None:
         return self.actor.system_prompt
 
+    def system_for(self, page: PageContext) -> str:
+        """The actor's system prompt, which the mediator shares. The critic has its own."""
+        return self.actor.system_for(page.read_only())
+
     def overhead_text(self, page: PageContext) -> str:
         """The largest fixed text of any role. reserved_tokens covers the draft and critique."""
         page = page.read_only()

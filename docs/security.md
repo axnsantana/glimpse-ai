@@ -38,7 +38,7 @@ Large tables and series are reduced to statistics and a sample, such as "Showing
 | `read_inactive_sections=False` | Inactive tabs, slides and collapsed expansions are sent as a stub naming them, not their content. This was the behaviour before 0.3 |
 | `glimpse.exclude(element)` or `glimpse.describe(element, available=False)` | The element and everything inside it are withheld, and the assistant is told something is withheld. `available` can be a function, so an element can come and go |
 | `exclude_fields=[...]` | Columns and inputs whose names match a string or a compiled regular expression are withheld. Names like `password`, `api_key` or `credit_card` are withheld by default |
-| `redact=` | Runs on every string in the snapshot and on the question, before any engine sees them |
+| `redact=` | Runs on every string in the snapshot and on the question, before any engine sees them. Field names, the keys of your row data, are the exception: `get_rows` returns them as they are. If they can hold personal data, as in a pivoted table, withhold them with `exclude_fields=` |
 | `visibility="reachable"` | Sends more, not less: closed dialogs, menus, drawers and inactive steps too |
 | `screenshots=` (off by default), `glimpse.describe(element, screenshot=False)`, `redact_image=` | Whether the model may see images of elements, which elements, and a hook to change or withhold each image before it is sent. Withheld elements and sensitive inputs are painted over inside an image |
 | `engine="offline"`, or a local model | Nothing leaves your infrastructure |
@@ -85,7 +85,7 @@ The same applies to `system_prompt=`.
 
 ## The inspector
 
-"What the assistant saw" shows end users the page state sent for an answer. That is data from their own page: what is on their screen and, by default, the content of its other tabs, slides and collapsed sections, as described [above](#what-is-sent-to-the-model-provider). The system prompt and developer context stay out of it unless you pass `inspector="full"`, which is meant for development. It is still not a security boundary, for the reason above. Pass `inspector=False` to turn it off.
+"What the assistant saw" shows end users the page state sent for an answer. That is data from their own page: what is on their screen and, by default, the content of its other tabs, slides and collapsed sections, as described [above](#what-is-sent-to-the-model-provider). The system prompt and developer context stay out of it unless you pass `inspector="full"`, which is meant for development. For your own ADK agent, it shows the rules Glimpse adds but not your instruction, and for your own LangGraph graph or custom engine it shows no system prompt. It is still not a security boundary, for the reason above. Pass `inspector=False` to turn it off.
 
 ## Telemetry
 
