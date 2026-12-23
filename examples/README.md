@@ -28,6 +28,7 @@ No API key is needed. Without one, the panel runs in offline demo mode and says 
 | [15_mcp.py](15_mcp.py) | An agent such as Claude Code uses the page through MCP: reads it, filters the grid, and asks before flagging an order | Press "Agent" in the panel, paste the command into Claude Code, and ask "What is on my dashboard?" |
 | [16_decision_room.py](16_decision_room.py) | A team of ADK agents reads a map, charts and tables, recommends a stock transfer, and applies it once the user approves | Ask the first suggestion, read the evidence, press Allow, then Undo |
 | [17_langgraph.py](17_langgraph.py) | Your own LangGraph agent at `/`, and a team at `/team`, with a page action | Ask "Set the Americas target to 580.", press Allow, then Undo |
+| [18_incident_map.py](18_incident_map.py) | The assistant finds the region with the most incidents in a table and zooms the map to it, with `view_actions=True` and no action of its own | Ask "Which region has the most incidents? Show it on the map.", then Undo |
 
 ## Why this is useful
 

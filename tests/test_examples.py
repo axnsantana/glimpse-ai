@@ -721,3 +721,21 @@ async def test_17_specialists_read_and_only_the_lead_acts(open_example, monkeypa
                      ['The target is 580.'])
     await _ask_17(open_example, monkeypatch, '/team', [model])
     assert ['set_target' in tools for _, tools in model.requests] == [False, False, True, True]
+
+
+# 18: the answer is in the table, and the assistant can show it on the map.
+
+
+async def test_18_reads_the_incidents_and_can_move_the_map(open_example):
+    from nicegui import ElementFilter, ui
+
+    async with open_example('18') as user:
+        await user.open('/')
+        panel = panel_of(user)
+        turn = await ask(panel, 'How many incidents are there?')
+        assert turn.status == 'done'
+        assert '18 rows' in turn.page.rendered and turn.page.rendered.count('| Andalusia |') == 8
+        assert 'zoom_map' in {tool.name for tool in turn.page.tools}
+        with user:
+            shown = next(iter(ElementFilter(kind=ui.leaflet)))
+        assert shown.zoom == 5
