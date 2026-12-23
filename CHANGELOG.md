@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.8.1 (2026-12-23)
 
 - **Fixed: `redact=` did not run on section headings.** The titles of tabs, steps, slides and expansions reached the model as they were, for example an expansion titled with a customer's email address. The hook now runs on them too. If you use `redact=`, update.
 - **Fixed: `inspector="full"` did not show the system prompt.** It showed only the developer context. It now shows both, for the direct, council, ADK and LangGraph engines. For your own ADK agent it shows the rules Glimpse adds, not your instruction, and for your own LangGraph graph it shows none. `telemetry=` with `content="full"` records the same prompt for ADK and LangGraph.
+- **An architecture document.** [docs/architecture.md](docs/architecture.md) explains how a page is read, how it reaches an agent, how page actions run, and how to plug in your own agent.
 
 ## 0.8.0 (2026-12-22)
 
