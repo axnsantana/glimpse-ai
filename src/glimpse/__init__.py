@@ -27,7 +27,7 @@ from .session import ChatSession, Turn
 from .telemetry import Telemetry
 from .tools import Tool
 
-__version__ = '0.8.1'
+__version__ = '0.8.2'
 
 __all__ = [
     'DEFAULT_SYSTEM_PROMPT',
