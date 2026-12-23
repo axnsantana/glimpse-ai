@@ -3,14 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Glimpse for NiceGUI</title>
+<title>Glimpse for NiceGUI: an AI assistant that can see the page</title>
 <meta name="description" content="Add an AI assistant that can see the page to your NiceGUI app, in one line. It reads filters, sort order, tabs and chart zoom when the user asks.">
+<link rel="canonical" href="https://axnsantana.github.io/glimpse-ai/">
 <meta property="og:title" content="Glimpse for NiceGUI">
 <meta property="og:description" content="Your user filtered the table. Does your assistant know? Add an assistant that reads the view the user actually has, in one line.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://axnsantana.github.io/glimpse-ai/">
 <meta property="og:image" content="https://axnsantana.github.io/glimpse-ai/images/dashboard-filtered.png">
 <meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "Glimpse",
+  "alternateName": "glimpse-ai",
+  "description": "Add an AI assistant that can see the page to your NiceGUI app, in one line.",
+  "url": "https://axnsantana.github.io/glimpse-ai/",
+  "codeRepository": "https://github.com/axnsantana/glimpse-ai",
+  "programmingLanguage": "Python",
+  "license": "https://opensource.org/licenses/MIT",
+  "author": { "@type": "Person", "name": "Alex Santana" }
+}
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232c49c7'/%3E%3Cpath d='M5 16s4-7 11-7 11 7 11 7-4 7-11 7S5 16 5 16Z' fill='none' stroke='%23fff' stroke-width='2.4'/%3E%3Ccircle cx='16' cy='16' r='3.4' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -145,7 +160,7 @@ footer { margin-top: 80px; border-top: 1px solid var(--line); padding-block: 24p
 <div class="wrap">
 
 <header class="top">
-  <div class="brand">Glimpse <span>0.5</span></div>
+  <div class="brand">Glimpse <span>0.8</span></div>
   <nav aria-label="Main">
     <a href="#engines">Models</a>
     <a href="#reads">What it reads</a>
@@ -360,7 +375,8 @@ glimpse.attach(<span class="hl">engine=my_engine</span>)</pre>
       <h3>Not yet</h3>
       <ul>
         <li>OpenAI, Claude on Vertex AI and local models have only run against a local imitation of their APIs. Gemini has answered real questions in hand testing, but has not been scored</li>
-        <li>The council and LangGraph engines have run with scripted models only, and the council is not yet measured against a single model. The council only reads</li>
+        <li>The council engine has run with scripted models only, and is not yet measured against a single model. It only reads</li>
+        <li>LangGraph agents have answered real questions in hand testing, but not yet with a Claude or OpenAI model</li>
         <li>Agents through MCP were tried with Claude Code only, not yet Claude Desktop or Cursor</li>
         <li>Tested behind nginx only, not yet behind Caddy, Traefik or a cloud load balancer</li>
         <li>No other UI frameworks</li>

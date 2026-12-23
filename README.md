@@ -1,6 +1,13 @@
 # Glimpse
 
+[![PyPI](https://img.shields.io/pypi/v/glimpse-ai)](https://pypi.org/project/glimpse-ai/)
+[![Python](https://img.shields.io/pypi/pyversions/glimpse-ai)](https://pypi.org/project/glimpse-ai/)
+[![CI](https://github.com/axnsantana/glimpse-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/axnsantana/glimpse-ai/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/axnsantana/glimpse-ai/blob/main/LICENSE)
+
 Add an AI assistant that can see the page to your [NiceGUI](https://nicegui.io) app, in one line.
+
+![Glimpse beside a sales dashboard. The user asks how many orders are shown and which has the highest amount, and the assistant answers 240 orders, with SO-1047 the highest. The user then filters the grid's Region column to EMEA and asks again, and the assistant answers 80 of the 240 orders, with SO-1126 the highest](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/glimpse-demo.gif)
 
 ```python
 from nicegui import ui
@@ -17,9 +24,7 @@ ui.run()
 
 Users get a side panel where they can ask about what is on their screen. The assistant reads the live page when they ask, including their filters, sort order and chart zoom, and what is on other tabs or in collapsed sections. You do not annotate anything or pass it any data.
 
-![Glimpse beside a sales dashboard. The user asks how many orders are shown and which has the highest amount, and the assistant answers 240 orders, with SO-1047 the highest. The user then filters the grid's Region column to EMEA and asks again, and the assistant answers 80 of the 240 orders, with SO-1126 the highest](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/glimpse-demo.gif)
-
-> **Status: an early MVP.** Capture, the panel and the security defaults are tested in a real browser. With Claude Opus 5.5, it answered all 30 reference questions correctly, including 4 asked from one tab and answered from another, in one run on a single dashboard with a simple scorer. That is a good early sign, not a full evaluation. See [known limits](https://github.com/axnsantana/glimpse-ai/blob/main/docs/known-limits.md).
+> **Status: young, and tested in a real browser.** Claude Opus 5.5 answered all 30 reference questions about a dashboard correctly, in one run with a simple scorer. That is a good early sign, not a full evaluation. See [known limits](https://github.com/axnsantana/glimpse-ai/blob/main/docs/known-limits.md).
 
 ## Install
 
@@ -116,7 +121,7 @@ Everything runs in your NiceGUI process. Read [Architecture](https://github.com/
 
 ## Development
 
-Contributions are welcome. Start with [CONTRIBUTING.md](https://github.com/axnsantana/glimpse-ai/blob/main/CONTRIBUTING.md) and the [good first issues](https://github.com/axnsantana/glimpse-ai/labels/good%20first%20issue).
+Contributions are welcome. Start with [CONTRIBUTING.md](https://github.com/axnsantana/glimpse-ai/blob/main/CONTRIBUTING.md).
 
 ```bash
 conda env create -f environment.yml && conda activate glimpse
