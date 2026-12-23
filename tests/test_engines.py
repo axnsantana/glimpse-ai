@@ -11,12 +11,13 @@ from nicegui.testing import User
 
 import glimpse
 from glimpse import ChatSession, DirectEngine, EngineError, GlimpseConfig, Message, OfflineEngine, PageContext
-from glimpse.engine import as_engine
+from glimpse.engine import as_engine, system_prompt_of
 from glimpse.engines import detect_model, resolve_engine
 from glimpse.engines.direct import RoundResult, ToolCall, parse_model
 from glimpse.events import RunError, StepStarted, TextMessageContent, ToolCallStart, Usage, usage_event
+from glimpse.prompt import DEFAULT_SYSTEM_PROMPT
 
-from .helpers import RecordingEngine, panel_of
+from .helpers import RecordingEngine, ask, panel_of
 
 
 async def _until(condition) -> None:
@@ -305,6 +306,37 @@ async def test_inspector_shows_exactly_what_was_sent_and_hides_context_by_defaul
     assert 'Visible text' in data['page'] and data['tokens'] == turn.page.report.used
     assert 'developer_context' not in data
     assert turn.inspection(full=True, system_prompt='SP')['developer_context'] == 'internal note'
+
+
+@pytest.mark.parametrize('engine, expected', [
+    (DirectEngine('openai:test'), DEFAULT_SYSTEM_PROMPT),
+    (DirectEngine('openai:test', system_prompt='Be brief.'), 'Be brief.'),
+    (glimpse.CouncilEngine('openai:test'), DEFAULT_SYSTEM_PROMPT),
+    (glimpse.AdkEngine(model='gemini:test'), DEFAULT_SYSTEM_PROMPT),
+    (glimpse.LangGraphEngine(model='openai:test'), DEFAULT_SYSTEM_PROMPT),
+    (RecordingEngine(), ''),
+])
+def test_engines_say_which_system_prompt_they_send(engine, expected):
+    assert system_prompt_of(engine, PageContext()) == expected
+
+
+@pytest.mark.parametrize('inspector, shown', [('full', 'Be brief.'), (True, None)])
+async def test_only_the_full_inspector_shows_the_system_prompt(user: User, monkeypatch, inspector, shown):
+    class Prompted(RecordingEngine):
+        def system_for(self, page: PageContext) -> str:
+            return 'Be brief.'
+
+    @ui.page('/')
+    def page():
+        glimpse.attach(engine=Prompted(), probe=False, inspector=inspector)
+
+    await user.open('/')
+    panel = panel_of(user)
+    turn = await ask(panel, 'Hi')
+    sent = []
+    monkeypatch.setattr(panel, 'run_method', lambda name, *arguments: sent.append((name, *arguments)))
+    panel._inspect(turn.id)
+    assert sent[0][0] == 'showInspection' and sent[0][1].get('system_prompt') == shown
 
 
 # The offline engine answers only from the snapshot.

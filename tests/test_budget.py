@@ -195,7 +195,8 @@ def test_redaction_runs_on_every_string_before_any_engine():
     page = PageContext(
         title='secret title', url='/secret', developer_context='secret ctx',
         elements=[
-            ElementSnapshot(id='a', kind='text', label='secret label', description='secret desc', text='secret text'),
+            ElementSnapshot(id='a', kind='text', label='secret label', description='secret desc', text='secret text',
+                            section='Tab: secret > Expansion: secret'),
             ElementSnapshot(id='b', kind='input', has_value=True, value={'k': ['secret value']}, options=['secret opt']),
             ElementSnapshot(id='c', kind='table', state={'filter': 'secret filter'},
                             table=TableData(columns=['a'], labels={'a': 'secret col'}, rows=[{'a': 'secret cell'}])),
@@ -207,6 +208,9 @@ def test_redaction_runs_on_every_string_before_any_engine():
     assert 'secret' not in repr(page.elements) and 'secret' not in page.rendered
     assert 'secret' not in page.title + page.url + page.developer_context
     assert messages[-1].content == 'my *** question'
+    assert '## Tab: *** > Expansion: ***' in page.rendered
+    tool = next(tool for tool in page.tools if tool.name == 'get_element')
+    assert 'secret' not in tool({'element_id': 'a'})
 
 
 def test_truncate_never_exceeds_and_handles_small_budgets():

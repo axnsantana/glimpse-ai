@@ -111,6 +111,12 @@ class AdkEngine:
             return self.system_prompt(page)
         return default_system_prompt(page) if self.system_prompt is None else self.system_prompt
 
+    def system_for(self, page: PageContext) -> str:
+        """What Glimpse puts in front of the agent. For your own agent, its rules, without your instruction."""
+        if self.agent is None:
+            return self._instruction(page)
+        return default_system_prompt(page) if self.glimpse_rules else ''
+
     @property
     def image_family(self) -> str:
         """The image token rule of the agents' models, or "" if Glimpse cannot tell that they all take images.

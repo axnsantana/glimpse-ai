@@ -182,6 +182,7 @@ def _redact_page(page: PageContext, redact: Callable[[str], str]) -> None:
     for element in page.elements:
         element.label = redact(element.label)
         element.description = redact(element.description)
+        element.section = redact(element.section)
         if element.text is not None:
             element.text = redact(element.text)
         element.value = _redact_value(element.value, redact)

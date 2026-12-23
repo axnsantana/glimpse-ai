@@ -42,6 +42,13 @@ class Engine(Protocol):
     def respond(self, messages: list[Message], page: PageContext) -> AsyncIterator[EngineEvent | str]: ...
 
 
+def system_prompt_of(engine: Any, page: PageContext) -> str:
+    """The system prompt an engine sends for a page, for the inspector and full telemetry. "" if it does not say."""
+    system_for = getattr(engine, 'system_for', None)
+    system = system_for(page) if callable(system_for) else ''
+    return system if isinstance(system, str) else ''
+
+
 class FunctionEngine:
     """Wraps a function as an engine."""
 

@@ -115,6 +115,10 @@ class LangGraphEngine:
             return self.system_prompt(page)
         return default_system_prompt(page) if self.system_prompt is None else self.system_prompt
 
+    def system_for(self, page: PageContext) -> str:
+        """The built agent's system prompt. Your own graph does not say which prompts it uses, so "" for it."""
+        return self._instruction(page) if self.model is not None else ''
+
     @property
     def accepts_images(self) -> bool:
         """Whether the look_at tool can be offered. A compiled graph does not say which models it uses, so for your own,
