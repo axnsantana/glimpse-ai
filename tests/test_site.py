@@ -10,10 +10,18 @@ PAGE = (ROOT / 'site' / 'index.html').read_text()
 
 
 def test_every_image_on_the_page_exists():
-    images = re.findall(r'src="(images/[^"]+)"', PAGE)
+    images = re.findall(r'(?:src|srcset|href)="(images/[^"]+)"', PAGE)
     assert images
     for image in images:
         assert (ROOT / 'site' / image).is_file(), image
+
+
+def test_the_recordings_match_the_readme():
+    """Pages publishes only site/, so the recordings are copies. Replace both when one changes."""
+    recordings = re.findall(r'src="images/([^"]+\.gif)"', PAGE)
+    assert recordings
+    for name in recordings:
+        assert (ROOT / 'site/images' / name).read_bytes() == (ROOT / 'docs/images' / name).read_bytes(), name
 
 
 def test_every_repository_link_points_at_a_real_file():
