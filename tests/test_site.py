@@ -16,6 +16,14 @@ def test_every_image_on_the_page_exists():
         assert (ROOT / 'site' / image).is_file(), image
 
 
+def test_the_link_preview_image_exists_and_is_small_enough():
+    image = re.search(r'property="og:image" content="https://axnsantana\.github\.io/glimpse-ai/([^"]+)"', PAGE)
+    assert image
+    path = ROOT / 'site' / image.group(1)
+    assert path.is_file()
+    assert path.stat().st_size < 300_000, 'WhatsApp may skip larger preview images'
+
+
 def test_the_recordings_match_the_readme():
     """Pages publishes only site/, so the recordings are copies. Replace both when one changes."""
     recordings = re.findall(r'src="images/([^"]+\.gif)"', PAGE)
