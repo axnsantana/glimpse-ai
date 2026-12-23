@@ -91,7 +91,7 @@ Passing data to a chat function by hand works until users start filtering. Then 
 Page (NiceGUI) -> Adapter -> PageContext -> Context builder -> Engine -> Model -> Sanitizer -> Panel
 ```
 
-Everything runs in your NiceGUI process. Read [Data flow](https://github.com/axnsantana/glimpse-ai/blob/main/docs/data-flow.md) to see what goes where.
+Everything runs in your NiceGUI process. Read [Architecture](https://github.com/axnsantana/glimpse-ai/blob/main/docs/architecture.md) to see how the page is read, how actions work and how to plug in your own agent, and [Data flow](https://github.com/axnsantana/glimpse-ai/blob/main/docs/data-flow.md) to see what goes where.
 
 ## Docs
 
@@ -101,6 +101,7 @@ Everything runs in your NiceGUI process. Read [Data flow](https://github.com/axn
 - [Page actions](https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md)
 - [Screenshots](https://github.com/axnsantana/glimpse-ai/blob/main/docs/screenshots.md): images of widgets with no readable data
 - [Agents through MCP](https://github.com/axnsantana/glimpse-ai/blob/main/docs/mcp.md): Claude Code and other agents on your pages
+- [Architecture](https://github.com/axnsantana/glimpse-ai/blob/main/docs/architecture.md): how Glimpse is built, and where your code plugs in
 - [Data flow](https://github.com/axnsantana/glimpse-ai/blob/main/docs/data-flow.md)
 - [Observability](https://github.com/axnsantana/glimpse-ai/blob/main/docs/observability.md): OpenTelemetry traces and metrics
 - [Visibility policy](https://github.com/axnsantana/glimpse-ai/blob/main/docs/visibility-policy.md): what counts as "seen"
