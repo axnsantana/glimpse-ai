@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.8.2 (2026-12-23)
 
 - **Fixed: `zoom_map` said the map did not move when it had.** This happened when the model asked for a zoom the map rounds, such as 6.5, or one outside the map's own limits. The assistant now waits for the zoom the map settles on, and says which one it is.
+- **A new example and a clearer README.** [Example 18](examples/18_incident_map.py) finds the region with the most incidents in a table and zooms the map to it. The README now shows filtering, maps and approval in short recordings, each next to its code.
 
 ## 0.8.1 (2026-12-23)
 
