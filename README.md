@@ -7,7 +7,7 @@
 
 Add an AI assistant that can see the page to your [NiceGUI](https://nicegui.io) app, in one line.
 
-![Glimpse beside a sales dashboard. The user asks how many orders are shown and which has the highest amount, and the assistant answers 240 orders, with SO-1047 the highest. The user then filters the grid's Region column to EMEA and asks again, and the assistant answers 80 of the 240 orders, with SO-1126 the highest](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/glimpse-demo.gif)
+![Glimpse beside a sales dashboard. The user asks how many orders are shown, and the assistant answers 240. The user then filters the grid's Region column to EMEA and asks again, and the assistant answers 80 of the 240 orders](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/glimpse-demo.gif)
 
 ```python
 from nicegui import ui
@@ -23,6 +23,12 @@ ui.run()
 ```
 
 Users get a side panel where they can ask about what is on their screen. The assistant reads the live page when they ask, including their filters, sort order and chart zoom, and what is on other tabs or in collapsed sections. You do not annotate anything or pass it any data.
+
+If you let it, it can act on the page too. Changes to the view, such as a filter, run at once and have an Undo. Anything more waits for the user to approve it.
+
+![The user asks to see only the delayed orders, and the assistant filters the table to 4. The user asks to ship SO-1003 by express, and a card asks for approval first. After Allow, the order turns to Express, and Undo then removes the filter](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/approval-demo.gif)
+
+<sub>Both recorded with DeepSeek V4.1 Flash. Waiting times are shortened, and the answers are unedited.</sub>
 
 > **Status: young, and tested in a real browser.** Claude Opus 5.5 answered all 30 reference questions about a dashboard correctly, in one run with a simple scorer. That is a good early sign, not a full evaluation. See [known limits](https://github.com/axnsantana/glimpse-ai/blob/main/docs/known-limits.md).
 
