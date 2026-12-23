@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Alex Santana" }]
-keywords = ["nicegui", "ai", "assistant", "llm", "dashboard", "vertex-ai", "adk", "langgraph", "langchain", "mcp", "opentelemetry"]
+keywords = ["nicegui", "ai", "assistant", "llm", "dashboard", "vertex-ai", "adk", "langgraph", "langchain", "mcp", "opentelemetry", "copilot", "chatbot", "ai-agents", "echarts", "plotly", "ag-grid", "data-visualization"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -21,6 +21,9 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Framework :: FastAPI",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Visualization",
+    "Topic :: Software Development :: User Interfaces",
 ]
 # 3.19.0 is the first release with fixes for every NiceGUI advisory published so far (SEC-9).
 dependencies = ["nicegui>=3.19.0,<5"]
@@ -66,8 +69,11 @@ dev = [
 ]
 
 [project.urls]
+Homepage = "https://axnsantana.github.io/glimpse-ai/"
+Documentation = "https://github.com/axnsantana/glimpse-ai/tree/main/docs"
 Repository = "https://github.com/axnsantana/glimpse-ai"
 Changelog = "https://github.com/axnsantana/glimpse-ai/blob/main/CHANGELOG.md"
+Issues = "https://github.com/axnsantana/glimpse-ai/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/glimpse"]
