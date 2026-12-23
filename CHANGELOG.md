@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: `zoom_map` said the map did not move when it had.** This happened when the model asked for a zoom the map rounds, such as 6.5, or one outside the map's own limits. The assistant now waits for the zoom the map settles on, and says which one it is.
+
 ## 0.8.1 (2026-12-23)
 
 - **Fixed: `redact=` did not run on section headings.** The titles of tabs, steps, slides and expansions reached the model as they were, for example an expansion titled with a customer's email address. The hook now runs on them too. If you use `redact=`, update.

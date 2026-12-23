@@ -467,13 +467,13 @@ def _zoom_map(client: Client, maps: dict[str, ElementSnapshot]) -> Action:
         element, close = await _mounted(client, snapshot)
         center, previous_zoom = _map_view(element)
         target_zoom = previous_zoom if zoom is None else zoom
-        await _set_map_view(element, (latitude, longitude), target_zoom)
+        settled_zoom = await _set_map_view(element, (latitude, longitude), target_zoom)
 
         async def restore() -> None:
             await _set_map_view(element, center, previous_zoom)
 
         where = f'{latitude:.4g}, {longitude:.4g}'
-        return Undoable(f'Moved {snapshot.label or element_id} to {where} at zoom {target_zoom:g}.',
+        return Undoable(f'Moved {snapshot.label or element_id} to {where} at zoom {settled_zoom:g}.',
                         _undo(restore, close))
 
     return _action('zoom_map', 'Centre a map the user sees on a place and zoom it. Give the latitude and longitude '
@@ -495,10 +495,13 @@ def _map_view(element: Element) -> tuple[tuple[float, float], float]:
     return (latitude, longitude), float(getattr(element, 'zoom', 1))
 
 
-async def _set_map_view(element: Element, center: tuple[float, float], zoom: float) -> None:
-    """Move the map without animation, so the capture after the action shows it in place.
+async def _set_map_view(element: Element, center: tuple[float, float], zoom: float) -> float:
+    """Move the map without animation, so the capture after the action shows it in place. Return its new zoom.
 
-    Not awaited: setView returns the map itself, which cannot be sent back. The map reports its new view with
+    That zoom can differ from the one asked for: Leaflet rounds it to the map's zoomSnap (whole numbers unless the
+    app changes it) and keeps it between minZoom and maxZoom. So the map is asked which zoom it settled on.
+
+    setView is not awaited: it returns the map itself, which cannot be sent back. The map reports its new view with
     moveend, which NiceGUI keeps in element.center and element.zoom, so that is what is waited for.
     """
     def there() -> bool:
@@ -511,13 +514,18 @@ async def _set_map_view(element: Element, center: tuple[float, float], zoom: flo
         return abs(latitude - center[0]) < near and abs(longitude - center[1]) < near and abs(now - zoom) < 1e-6
 
     if there():
-        return
-    element.run_map_method('setView', list(center), zoom, {'animate': False})
+        return zoom
     deadline = asyncio.get_running_loop().time() + MOUNT_TIMEOUT
+    element.run_map_method('setView', list(center), zoom, {'animate': False})
+    try:
+        zoom = float(await element.run_map_method('getZoom', timeout=MOUNT_TIMEOUT))
+    except (TimeoutError, TypeError, ValueError) as error:
+        raise ActionError('The map did not move in the browser in time.') from error
     while not there():
         if asyncio.get_running_loop().time() > deadline:
             raise ActionError('The map did not move in the browser in time.')
         await asyncio.sleep(0.05)
+    return zoom
 
 
 def _series_visible(client: Client, charts: dict[str, ElementSnapshot]) -> Action:

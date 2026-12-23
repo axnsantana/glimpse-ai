@@ -639,6 +639,12 @@ def test_view_actions_open_the_tab_filter_sort_zoom_and_undo_in_a_real_browser(p
     _undo_last(page)
     page.wait_for_function(f"() => {leaflet}.getZoom() === 5")
     assert round(page.evaluate(f"() => {leaflet}.getCenter().lng"), 1) == -3.7
+    # Leaflet rounds the zoom to a whole number, and the answer says which one the map settled on.
+    answer = ask(page, 'zoom_map {"latitude": 37.5, "longitude": -4.7, "zoom": 6.5}')
+    assert answer.startswith('Moved Depots to 37.5, -4.7 at zoom 7.'), answer
+    assert page.evaluate(f"() => {leaflet}.getZoom()") == 7
+    _undo_last(page)
+    page.wait_for_function(f"() => {leaflet}.getZoom() === 5")
     answer = ask(page, 'zoom_map {"latitude": 141, "longitude": 0}')
     assert answer.startswith('ERROR'), answer
 
