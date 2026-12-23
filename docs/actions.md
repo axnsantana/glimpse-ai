@@ -2,6 +2,8 @@
 
 By default the assistant only reads the page. Page actions let it also change the page when the user asks: filter a grid, zoom a chart, show a region, flag an order, send a report. Turn on the built-in view actions with one argument, add your own functions, or both. The user approves anything beyond a change to the view. The design is discussed in [#22](https://github.com/axnsantana/glimpse-ai/issues/22).
 
+![The user asks to see only the delayed orders, and the assistant filters the table to 4. The user asks to ship SO-1003 by express, and a card asks for approval first. After Allow, the order turns to Express, and Undo then removes the filter](images/approval-demo.gif)
+
 ```python
 from typing import Literal
 import glimpse

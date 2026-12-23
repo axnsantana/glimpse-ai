@@ -7,7 +7,7 @@
 
 Add an AI assistant that can see the page to your [NiceGUI](https://nicegui.io) app, in one line.
 
-![Glimpse beside a sales dashboard. The user asks how many orders are shown and which has the highest amount, and the assistant answers 240 orders, with SO-1047 the highest. The user then filters the grid's Region column to EMEA and asks again, and the assistant answers 80 of the 240 orders, with SO-1126 the highest](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/glimpse-demo.gif)
+![Glimpse beside a sales dashboard. The user asks how many orders are shown, and the assistant answers 240. The user then filters the grid's Region column to EMEA and asks again, and the assistant answers 80 of the 240 orders](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/glimpse-demo.gif)
 
 ```python
 from nicegui import ui
@@ -23,6 +23,40 @@ ui.run()
 ```
 
 Users get a side panel where they can ask about what is on their screen. The assistant reads the live page when they ask, including their filters, sort order and chart zoom, and what is on other tabs or in collapsed sections. You do not annotate anything or pass it any data.
+
+### Let it show the answer
+
+One argument lets the assistant filter, sort, zoom charts and move maps. These only change the view, so they run at once, with Undo. Here it finds the region with the most incidents in the table, then zooms the map to it.
+
+```python
+@ui.page('/')
+def incidents():
+    ui.leaflet(center=(40.0, -3.6), zoom=5)
+    ui.aggrid({...})
+    glimpse.attach(view_actions=True, context='Each dot on the map is a row of the table.')
+```
+
+![A map and a table of electrical incidents in Spain. The user asks which region has the most incidents and to show it on the map. The assistant answers Andalusia, with 8 of the 18, and the map zooms there and shows the details of each incident. Asked for the cause, it answers that most are storms](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/map-demo.gif)
+
+Glimpse cannot read what is drawn on a map, so `context=` says what the dots are. The whole page is in [example 18](https://github.com/axnsantana/glimpse-ai/blob/main/examples/18_incident_map.py).
+
+### Let it act, with approval
+
+Give it your own functions too. Anything beyond a change to the view waits until the user presses Allow.
+
+```python
+@glimpse.action(level='consequential', label='Switch an order to express')
+def expedite_order(order: str) -> str:
+    """Ship one order by express. The warehouse is told at once."""
+    ...  # Your code
+    return f'{order} now ships by express.'
+
+glimpse.attach(actions=[expedite_order], view_actions=True)
+```
+
+![The user asks to see only the delayed orders, and the assistant filters the table to 4. The user asks to ship SO-1003 by express, and a card asks for approval first. After Allow, the order turns to Express, and Undo then removes the filter](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/approval-demo.gif)
+
+<sub>Recorded with DeepSeek V4.1 Flash. Waiting times are shortened, and the answers are unedited.</sub>
 
 > **Status: young, and tested in a real browser.** Claude Opus 5.5 answered all 30 reference questions about a dashboard correctly, in one run with a simple scorer. That is a good early sign, not a full evaluation. See [known limits](https://github.com/axnsantana/glimpse-ai/blob/main/docs/known-limits.md).
 
@@ -69,6 +103,7 @@ Each one is a small runnable app, and each one runs in the test suite as it ship
 | 15 | [Agents through MCP](https://github.com/axnsantana/glimpse-ai/blob/main/examples/15_mcp.py) | Claude Code or another agent uses the page, with the same tools and approval cards |
 | 16 | [Decision room](https://github.com/axnsantana/glimpse-ai/blob/main/examples/16_decision_room.py) | A team of Google ADK agents reads a map, charts and tables, recommends a decision, and applies it once the user approves |
 | 17 | [LangGraph](https://github.com/axnsantana/glimpse-ai/blob/main/examples/17_langgraph.py) | Your own LangGraph agent, and a team of them, on a page they can read and change |
+| 18 | [Incident map](https://github.com/axnsantana/glimpse-ai/blob/main/examples/18_incident_map.py) | The assistant finds the answer in a table and zooms the map to it, with one call to `attach()` |
 
 ## What makes it different
 
