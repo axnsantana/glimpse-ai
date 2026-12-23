@@ -199,7 +199,7 @@ The rows in that grid also have a `margin` field that no column shows. It is not
 [`prepare_request()`](../src/glimpse/builder.py) turns the snapshot, the history and the question into one request. It runs in a worker thread, because a large table takes time to sort and summarize.
 
 1. **Project the tables.** Keep only displayed columns, and apply the filter and sort of a `ui.table`.
-2. **Redact.** Your `redact=` hook runs on the question, the page title and URL, the developer context, and each element's label, text, value, options, state, table cells, column labels, series names and x values.
+2. **Redact.** Your `redact=` hook runs on the question, the page title and URL, the developer context, and each element's section heading, label, description, text, value, options, state, table cells, column labels, series names and x values.
 3. **Fit the budget.** `budget=` is the most input tokens one request may use, 16,000 by default. When tokens are estimated rather than counted, Glimpse plans to use 75% of it.
 4. **Report.** What each part used goes into `page.report`, which the inspector shows.
 
