@@ -36,5 +36,8 @@ def test_install_requirements_match_the_project():
 
 def test_the_page_loads_no_tracking_or_unknown_scripts():
     assert not re.findall(r'<script[^>]+src=', PAGE), 'the page has one small inline script and needs nothing else'
-    hosts = set(re.findall(r'<link[^>]+href="https://([^/"]+)', PAGE))
+    links = re.findall(r'<link[^>]+>', PAGE)
+    # A canonical link only names the page's own address. The browser does not load it.
+    links.remove('<link rel="canonical" href="https://axnsantana.github.io/glimpse-ai/">')
+    hosts = {host for link in links for host in re.findall(r'href="https://([^/"]+)', link)}
     assert hosts <= {'fonts.googleapis.com', 'fonts.gstatic.com'}
