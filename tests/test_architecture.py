@@ -113,6 +113,6 @@ def test_every_example_is_listed_and_has_try_this_docs():
 
 def test_required_docs_exist():
     """NFR-8."""
-    for name in ('getting-started', 'models', 'engines', 'data-flow', 'visibility-policy', 'security', 'known-limits',
+    for name in ('architecture', 'getting-started', 'models', 'engines', 'data-flow', 'visibility-policy', 'security', 'known-limits',
                  'versioning', 'nicegui-internals', 'releasing'):
         assert (ROOT / 'docs' / f'{name}.md').is_file(), name

@@ -43,6 +43,8 @@ The browser tests use your installed Chrome. Without it, run `playwright install
 
 ## Rules for the code
 
+[docs/architecture.md](docs/architecture.md) explains how the parts fit together.
+
 `tests/test_architecture.py` enforces the first three.
 
 1. **Only `src/glimpse/adapters/nicegui/` imports NiceGUI.** The core stays independent of the framework, so a second framework can be added later.
