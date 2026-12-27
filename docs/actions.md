@@ -70,6 +70,10 @@ glimpse.describe(region, control='allow')      # only changes what is shown: set
 glimpse.describe(live_mode, control=False)     # the assistant can read it, but never set it
 ```
 
+Here Region and the period are marked `"allow"`, and the email switch is not:
+
+![A sales page with a Region dropdown, period buttons and a daily email switch. The user asks to show EMEA in Q4, and the assistant sets both controls, so the chart and the total change. The user asks to turn on the daily email report, and a card asks for approval first. After Allow, the switch turns on](images/controls-demo.gif)
+
 - The model chooses from the options it was shown. Numbers must be inside the control's limits.
 - Fields with free text, disabled and read-only controls, and withheld ones, such as those matching `exclude_fields=`, are never offered.
 - Undo sets the old value again, which runs your `on_change` again. It cannot take back what your code did outside the page the first time, so do not mark such a control `"allow"`.
