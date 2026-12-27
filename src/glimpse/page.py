@@ -191,6 +191,8 @@ class PageContext:
     """Captures one element as an image, with the developer's screenshot settings applied. None when they are off."""
     follow_ups: int = 0
     """How many follow-up questions to ask the model for at the end of its answer. 0 asks for none."""
+    about: list[str] = field(default_factory=list)
+    """The ids of the elements an ask_button() question is about. The question names them too."""
 
     def element(self, element_id: str) -> ElementSnapshot | None:
         for element in self.elements:

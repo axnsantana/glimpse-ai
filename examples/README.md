@@ -12,7 +12,7 @@ No API key is needed. Without one, the panel runs in offline demo mode and says 
 | Example | What it shows | Try this |
 |---|---|---|
 | [01_quickstart.py](01_quickstart.py) | One line adds an assistant to a page | Ask for the highest month, change the region, ask again |
-| [02_sales_dashboard.py](02_sales_dashboard.py) | A full dashboard, read with no annotations | Filter the Orders grid, zoom the chart, hide a series, and ask about them |
+| [02_sales_dashboard.py](02_sales_dashboard.py) | A full dashboard, read with no annotations, and a button that asks about one chart | Filter the Orders grid, zoom the chart, hide a series, and ask about them, or press the button below a chart |
 | [03_large_data.py](03_large_data.py) | 200,000 points inside a 6,000-token budget | Ask for the trend, then open "What the assistant saw" |
 | [04_multi_page.py](04_multi_page.py) | One call covers a multi-page app and sub pages | Move between pages and ask what is on each |
 | [05_existing_layout.py](05_existing_layout.py) | Sharing a page with drawers and hostile CSS | Open the panel and watch the right drawer move over |

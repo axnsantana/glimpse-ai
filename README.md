@@ -121,6 +121,7 @@ Passing data to a chat function by hand works until users start filtering. Then 
 | **Open to your agents** | Optional: `mcp=True` lets Claude Code, Claude Desktop or Cursor use a page the user paired from the panel, with the same tools, approval cards and Undo. See [agents through MCP](https://github.com/axnsantana/glimpse-ai/blob/main/docs/mcp.md) |
 | **Suggests what to ask next** | Up to 3 follow-up questions as buttons under each answer, written in the same answer at no extra request. `follow_ups=False` turns them off. The user can also drag the panel wider, and the browser remembers it |
 | **Answers you can use** | A copy button under each answer, which pastes tables into a spreadsheet as cells. Optional: `on_feedback=` adds thumbs up and down with a comment, and hands them to your function |
+| **Fits your app** | `glimpse.ask_button(chart, 'Explain this chart')` puts a question next to any element, and `labels=` puts the panel in your words or your language |
 | **Remembers when you allow it** | Optional: `keep_history=True` keeps the conversation when the user reloads the page in the same browser tab |
 | **Small** | NiceGUI is the only required dependency |
 

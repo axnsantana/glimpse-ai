@@ -370,6 +370,8 @@ glimpse.attach(<span class="hl">engine=my_engine</span>)</pre>
     <dt>Your agents</dt><dd><code>mcp=True</code> lets Claude Code, Claude Desktop or Cursor use a tab the user paired from the panel, with the same tools, approval cards and Undo. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/mcp.md">Agents through MCP</a></dd>
     <dt>Telemetry</dt><dd><code>telemetry=True</code> sends one OpenTelemetry trace per question, plus metrics for tokens, cost and durations, with no page text unless you ask for it. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/observability.md">Observability</a></dd>
     <dt>Feedback</dt><dd><code>on_feedback=</code> adds thumbs up and down under each answer, with a comment, and hands them to your function.</dd>
+    <dt>Ask about this</dt><dd><code>glimpse.ask_button(chart, 'Explain this chart')</code> puts a question next to any element of the page.</dd>
+    <dt>Your language</dt><dd><code>labels=</code> replaces every text of the panel, for everyone or by user.</dd>
     <dt>History</dt><dd><code>keep_history=True</code> keeps the conversation when the user reloads the page in the same browser tab.</dd>
   </dl>
 </section>

@@ -191,6 +191,21 @@ def test_probe_reads_a_real_grid_filter_and_sort(page, serve):
     assert [error for error in page.errors if 'Resize must be passed a displayed plot' not in error] == []
 
 
+def test_an_ask_button_opens_the_panel_on_the_right_chart(page, serve):
+    page.goto(serve('02'))
+    page.wait_for_timeout(600)
+    button = page.get_by_role('button', name='Explain the revenue by product')
+    button.click()
+    panel = page.locator('[data-glimpse=panel]')
+    panel.locator('.panel').wait_for()
+    wait_until_idle(page)
+    assert panel.locator('.question').last.inner_text() == 'Explain the revenue by product'
+    answer = panel.locator('.answer').last.inner_text()
+    assert 'Revenue by product' in answer and 'Monthly revenue' not in answer
+    assert button.is_enabled()
+    assert not page.errors
+
+
 def test_probe_reads_real_chart_zoom_and_legend(page, serve):
     page.goto(serve('02'))
     page.wait_for_timeout(600)
@@ -926,20 +941,23 @@ def test_no_english_is_left_when_every_label_is_replaced(page, serve):
     box.fill('5')
     box.press('Enter')
     panel.locator('.approval').wait_for()
-    # The id of the element is data, and so is the name the app gave it.
-    allowed = {'input-4'}
-    assert set(page.evaluate(everything)) - allowed == set()
+    # An element's id and a link's host are data.
+    data = ('input-4', '«example.com»')
+
+    def english() -> list[str]:
+        return [text for text in page.evaluate(everything) if not any(part in text for part in data)]
+
+    assert english() == []
     panel.locator('.approve').click()
     panel.locator('.toolbar').wait_for()
     panel.locator('.tool.down').click()
     panel.locator('.comment').wait_for()
     panel.locator('summary').click()
     panel.locator('.inspection pre').last.wait_for()
-    left = [text for text in page.evaluate(everything) if 'input-4' not in text]
-    assert left == []
+    assert english() == []
     assert panel.locator('.answer .note').count() == 2
 
     panel.locator('.follow-up').click()
     panel.locator('.error').wait_for()
-    assert [text for text in page.evaluate(everything) if 'input-4' not in text] == []
+    assert english() == []
     assert not page.errors

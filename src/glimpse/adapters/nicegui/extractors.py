@@ -615,7 +615,7 @@ REGISTRY: dict[str, Extractor] = {
 SKIPPED = frozenset({
     'Tooltip', 'Timer', 'Keyboard', 'Query', 'Colors', 'DarkMode', 'Fullscreen', 'Icon', 'Spinner', 'Space',
     'Separator', 'Skeleton', 'Notification', 'ContextMenu', 'Teleport', 'Avatar', 'SkipLink', 'PageScroller',
-    'Joystick', 'Upload', 'LinearProgress', 'CircularProgress',
+    'Joystick', 'Upload', 'LinearProgress', 'CircularProgress', 'AskButton',
 })
 
 

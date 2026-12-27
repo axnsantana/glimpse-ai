@@ -8,6 +8,7 @@
 - **Rate an answer.** `attach(on_feedback=...)` adds thumbs up and down with an optional comment, and calls your function with a `glimpse.Feedback`. With `telemetry=` on, the rating also joins the answer's trace, and a `glimpse.feedback` metric counts them. The comment is recorded only when content capture is on.
 - **Prompt caching with Claude.** The direct and council engines now ask Claude to keep the instructions and tools for 5 minutes, so tool rounds and later questions read them at a lower price. `DirectEngine(prompt_cache="conversation")` adds the page and the conversation, and `None` turns it off. `pricing=` takes `cache_read` and `cache_write`, and `Usage` reports both. See [docs/models.md](docs/models.md#prompt-caching).
 - **The panel in your language.** `attach(labels={...})` replaces any of the panel's own texts, and takes a function to choose by user. See [docs/labels.md](docs/labels.md).
+- **"Ask about this" buttons.** `glimpse.ask_button(element, 'Explain this chart')` adds a small button that opens the panel and asks about that element, also when the page has several like it. A custom engine finds the element's id in `page.about`.
 
 ## 0.8.2 (2026-12-23)
 

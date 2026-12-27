@@ -15,8 +15,8 @@ from ...config import GlimpseConfig
 from ...engine import Engine, system_prompt_of
 from ...images import Image
 from ...labels import Labels
-from ...page import ElementSnapshot
-from ...session import ChatSession, Turn
+from ...page import ElementSnapshot, PageContext
+from ...session import FINAL_STATUSES, ChatSession, Turn
 from . import _compat
 from .capture import capture_page
 from .controls import control_actions
@@ -27,6 +27,14 @@ log = logging.getLogger('glimpse')
 
 STORAGE_KEY = 'glimpse'
 """Where conversations live in app.storage.tab, by page path."""
+
+
+
+def _entries_of(element: Element, page: PageContext) -> list[str]:
+    """The ids of what the assistant can read in this element: its own, or those of the elements inside it."""
+    own = [entry.id for entry in page.elements if entry.handle == element.id]
+    inside = {child.id for child in element.descendants()}
+    return own or [entry.id for entry in page.elements if entry.handle in inside]
 
 
 class GlimpsePanel(Element, component='panel.js'):
@@ -74,6 +82,8 @@ class GlimpsePanel(Element, component='panel.js'):
         self.keep_history = keep_history
         self._tab: Any = None
         self._path = _compat.page_url(client)
+        self.answering = False
+        """Whether an answer to a question in this panel is running."""
         if keep_history and chat:
             background_tasks.create(self._restore(), name='glimpse restore conversation')
         self.on('glimpse_send', lambda event: self.ask(str(event.args.get('text', ''))))
@@ -128,11 +138,18 @@ class GlimpsePanel(Element, component='panel.js'):
         if not self.is_deleted:
             self.run_method('setAgentStatus', connected)
 
-    def ask(self, question: str) -> Any:
-        """Ask a question, as if the user had typed it. Returns the task answering it."""
+    def ask(self, question: str, *, about: Element | None = None) -> Any:
+        """Ask a question, as if the user had typed it. Returns the task answering it.
+
+        :param about: the element the question is about. The assistant is told which one, and the user is not shown it
+        """
         if not self.props['config']['chat']:
             return None
-        return self.session.ask(question)
+        return self.session.ask(question, about=None if about is None else lambda page: _entries_of(about, page))
+
+    def show(self) -> None:
+        """Open the panel."""
+        self.run_method('setOpen', True)
 
     def _view_actions(self, page: Any) -> list[Any]:
         allowed = self.session.config.view_actions
@@ -162,6 +179,12 @@ class GlimpsePanel(Element, component='panel.js'):
     def _send_turn(self, turn: Turn) -> None:
         if not self.is_deleted:
             self.run_method('upsert', turn.view())
+        answering = turn.status not in FINAL_STATUSES
+        if not turn.agent and answering != self.answering:
+            from .ask_button import update_ask_buttons
+
+            self.answering = answering
+            update_ask_buttons(self)
 
     def _clear(self) -> None:
         self.session.reset()

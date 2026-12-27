@@ -60,6 +60,21 @@ SAVED_STATE_VERSION = 1
 """Unreadable widgets that an image would not help with."""
 
 
+FINAL_STATUSES = ('done', 'stopped', 'error')
+MAX_ABOUT = 20
+"""Element ids named in one question about a card or a row."""
+
+
+def _about_note(ids: list[str]) -> str:
+    """Tells the model which element an ask_button() question means. Only ids: a label is text from the page."""
+    if not ids:
+        return ('(The user pressed a button on one element of the page, but that element is not in the page state. '
+                'Say that you cannot read it, and do not answer about another one.)')
+    named = ', '.join(ids[:MAX_ABOUT])
+    return (f'(The user pressed a button on this part of the page: {named}. Answer about it, and not about similar '
+            'ones. Do not mention the id.)')
+
+
 @dataclass
 class Turn:
     """One question and its answer, as the panel shows it."""
@@ -111,6 +126,8 @@ class Turn:
     feedback: Feedback | None = None
     """What the user said about this answer, once on_feedback has it."""
     feedback_failed: bool = False
+    about: Callable[[PageContext], list[str]] | None = field(default=None, repr=False)
+    """Finds the ids of the elements the question is about, for one asked with ask_button()."""
     labels: Labels = field(default=ENGLISH, repr=False)
     """The panel's texts. Everything else in a turn stays in English, and view() swaps what Glimpse wrote."""
 
@@ -286,12 +303,15 @@ class ChatSession:
     def running(self) -> bool:
         return self._task is not None and not self._task.done()
 
-    def ask(self, question: str) -> asyncio.Task | None:
-        """Start answering. Returns None if an answer is already running or the question is empty."""
+    def ask(self, question: str, *, about: Callable[[PageContext], list[str]] | None = None) -> asyncio.Task | None:
+        """Start answering. Returns None if an answer is already running or the question is empty.
+
+        :param about: finds the ids of the elements the question is about, once the page is read
+        """
         question = question.strip()
         if not question or self.running:
             return None
-        turn = Turn(id=self._next_id(), question=question, labels=self.config.labels)
+        turn = Turn(id=self._next_id(), question=question, about=about, labels=self.config.labels)
         self.turns.append(turn)
         limit = self._limit_reached()
         if limit:
@@ -332,7 +352,7 @@ class ChatSession:
         Holds what the panel showed and the history as text, never the page snapshot, images or Undo functions.
         Session totals are kept too, so a reload does not reset max_session_tokens or max_session_cost.
         """
-        turns = [turn for turn in self.turns if turn.status in ('done', 'stopped', 'error')]
+        turns = [turn for turn in self.turns if turn.status in FINAL_STATUSES]
         history = self.history
         if max_turns is not None:
             turns = turns[-max_turns:] if max_turns else []
@@ -440,9 +460,13 @@ class ChatSession:
         page.actions = self._action_tools(turn, page)
         page.follow_ups = max(self.config.follow_ups, 0)
         self._offer_screenshots(turn, page)
+        question = turn.question
+        if turn.about is not None:
+            page.about = turn.about(page)
+            question = f'{question}\n\n{_about_note(page.about)}'
         overhead = getattr(self.engine, 'overhead_text', None)
         messages, page = await asyncio.to_thread(
-            prepare_request, page, list(self.history), turn.question, self.config,
+            prepare_request, page, list(self.history), question, self.config,
             overhead_text=overhead(page) if overhead else '',
             reserved_tokens=getattr(self.engine, 'reserved_tokens', 0),
         )

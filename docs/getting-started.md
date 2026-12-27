@@ -88,6 +88,15 @@ glimpse.describe(region_select, control='allow')  # with view_actions=True, set 
 glimpse.exclude(secret_card)
 ```
 
+## Put a question next to a chart
+
+```python
+chart = ui.echart({...})
+glimpse.ask_button(chart, 'Explain this chart')
+```
+
+The small button opens the panel and asks about that element, so the right one is explained even when the page has several like it. The user sees only your question. Place it wherever you like, and style it as any `ui.button`. Passing a card or a row asks about everything inside it. The button is off while an answer runs, and it also works when `attach()` is called once for the whole app.
+
 ## Collect feedback
 
 Every answer has a copy button. Pass `on_feedback=` to also ask whether the answer was good:

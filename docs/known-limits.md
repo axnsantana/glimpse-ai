@@ -64,8 +64,14 @@ This is version 0.8, and these are the limits we know of.
 - With several server workers, each client stays on the worker that served it, as is usual for NiceGUI. Glimpse adds nothing for shared state.
 - Earlier answers go back to the model as text only, so reasoning from earlier turns does not carry over.
 
+## Labels
+
+- `labels=` does not change the language of the answers. The model answers in the language of the question, unless your `system_prompt=` says otherwise.
+- Texts from your own code or from a provider, such as an action's result, a model's error or a chart's title, are shown as they are. So are numbers in the inspector.
+
 ## Tokens
 
+- Prompt caching with Claude was checked with a scripted client, not yet with a real model, so the saving in [models.md](models.md) is not measured.
 - `budget=` uses an estimate unless you pass `count_tokens=`. Real requests stayed within budget in every measured case, the closest at 81% of a 6,000-token budget, but this is not a hard guarantee. See [models.md](models.md).
 - It limits input per request only. Output is limited separately, by `DirectEngine(max_output_tokens=...)`, and each tool round is its own request.
 - The direct engine's prompt and tools take about 2,100 estimated tokens, so `attach()` refuses a budget under about 5,600 for it.

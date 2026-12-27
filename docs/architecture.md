@@ -514,6 +514,7 @@ The model then sees `[gauge-15] gauge "Fuel" = 40`, with the unit under it. Set 
 | [`adapters/nicegui/screenshot.py`](../src/glimpse/adapters/nicegui/screenshot.py) | Images of single elements |
 | [`adapters/nicegui/view_actions.py`](../src/glimpse/adapters/nicegui/view_actions.py) | The built-in view actions |
 | [`adapters/nicegui/controls.py`](../src/glimpse/adapters/nicegui/controls.py) | Setting the page's controls |
+| [`adapters/nicegui/ask_button.py`](../src/glimpse/adapters/nicegui/ask_button.py) | The button that asks about one element |
 | [`adapters/nicegui/panel.py`](../src/glimpse/adapters/nicegui/panel.py), [`panel.js`](../src/glimpse/adapters/nicegui/panel.js) | The panel, on the server and in the browser |
 | [`adapters/nicegui/mcp.py`](../src/glimpse/adapters/nicegui/mcp.py), [`mcp_server.py`](../src/glimpse/mcp_server.py) | Outside agents |
 | [`session.py`](../src/glimpse/session.py) | One conversation: questions, approvals, Undo, history, limits |

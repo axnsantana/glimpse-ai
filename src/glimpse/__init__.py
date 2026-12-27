@@ -64,6 +64,7 @@ __all__ = [
     'Undoable',
     'Usage',
     'action',
+    'ask_button',
     'attach',
     'describe',
     'exclude',
@@ -76,7 +77,7 @@ __all__ = [
 
 if TYPE_CHECKING:
     # Editors see the real signatures. At runtime NiceGUI loads on first use, so the core stays framework-neutral.
-    from .adapters.nicegui import attach, register_extractor
+    from .adapters.nicegui import ask_button, attach, register_extractor
     from .engines._langchain import LangGraphPage as LangGraphPage
 else:
 
@@ -97,6 +98,12 @@ else:
         from .adapters.nicegui import attach as nicegui_attach
 
         return nicegui_attach(**options)
+
+    def ask_button(element: Any, question: str = 'Explain this') -> Any:
+        """Add a small button that opens the assistant and asks about one element."""
+        from .adapters.nicegui import ask_button as nicegui_ask_button
+
+        return nicegui_ask_button(element, question)
 
     def register_extractor(element_class: Any, function: Callable[..., Any], *, descend: bool = False) -> None:
         """Teach Glimpse to read a widget it does not know."""
