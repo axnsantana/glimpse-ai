@@ -65,7 +65,7 @@ This is version 0.8, and these are the limits we know of.
 
 ## Conversations
 
-- With `history=`, the list shows the last 50 conversations and has no search. Two tabs that save the same conversation in the same moment can overwrite one another. See [history.md](history.md).
+- With `history=`, the list shows the last 50 conversations of the page and has no search. Addresses that differ only in their query, such as `/report?year=2025` and `/report?year=2026`, count as one page. Two tabs that save the same conversation in the same moment can overwrite one another. See [history.md](history.md).
 - `gs://` was tested with gcsfs against an emulator, not yet against a real bucket. Other fsspec addresses were not tested.
 - Ratings are not kept over a reload, and answers from before the reload cannot be rated.
 - A conversation lasts for one page load unless you pass `keep_history=True`. With it, a reload or coming back to the page in the same browser tab shows the conversation again, and the model gets it as history. Sources from before the reload are named but no longer open, and "What the assistant saw" is not kept, because the page it describes is gone. A new browser tab starts a new conversation. With `NICEGUI_REDIS_URL` set, NiceGUI keeps tab storage in Redis, so Glimpse ignores `keep_history` and logs a warning.

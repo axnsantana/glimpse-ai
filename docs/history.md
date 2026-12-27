@@ -10,7 +10,7 @@ glimpse.attach(
 )
 ```
 
-The panel gets a **History** button. It lists the user's last 50 conversations, titled with their first question. The user can open, continue or delete each one. ![The History list in the panel](images/history.png)
+The panel gets a **History** button. It lists the user's last 50 conversations on that page, titled with their first question. The user can open, continue or delete each one. ![The History list in the panel](images/history.png)
 
 [Example 19](../examples/19_saved_conversations.py) runs without an API key.
 
@@ -25,6 +25,15 @@ Glimpse has no login. `user=` returns the id your app already has, and is read o
 - Use an id that never changes and is never given to someone else. If it does change, the old conversations stay with the old id.
 - **Take it from your login, never from the address or anything else the user can edit.** Whoever controls it can read that user's conversations.
 
+## Each page has its own
+
+A page lists and opens only the conversations that started on it, because another page shows other data and may have another assistant.
+
+- A page is its path. `/customers/7` and `/customers/8` are two pages.
+- The query is left out, because it can hold tokens. So `/report?year=2025` and `/report?year=2026` share one list.
+- In an app with `ui.sub_pages`, the list follows the path. A conversation still on screen when the user moves on stays with the page it started on.
+- If you change the path of a page, its old conversations are no longer listed. They stay in the store until `keep_days=` or `delete_all()` removes them.
+
 ## Where they are kept
 
 | `history=` | Needs |
@@ -35,9 +44,9 @@ Glimpse has no login. `user=` returns the id your app already has, and is read o
 | Another [fsspec](https://filesystem-spec.readthedocs.io/) address, such as `s3://` | That system's package. Not tested |
 | An object of your own | `list`, `load`, `save` and `delete` methods, plain or async. See `glimpse.HistoryStore` |
 
-Each conversation is one JSON file, at `<hash of the user id>/<conversation id>.json`, in the same layout everywhere. To move, copy the folder. Copy with the original file dates, such as `cp -p`, if you use `keep_days=`.
+Each conversation is one JSON file, at `<hash of the user id>/<hash of the page>/<conversation id>.json`, in the same layout everywhere. To move, copy the folder. Copy with the original file dates, such as `cp -p`, if you use `keep_days=`.
 
-The hash keeps an id out of file names and bucket listings, and keeps an odd id inside its own folder. It does not make the data anonymous: someone who knows an id can compute its hash.
+The hashes keep an id out of file names and bucket listings, and keep an odd id inside its own folder. They do not make the data anonymous: someone who knows an id can compute its hash.
 
 ## What is saved
 
@@ -50,8 +59,6 @@ Not saved: the page snapshot, the inspector's content, images, ratings and Undo.
 ## Opening an old conversation
 
 Each older answer shows its date. Its sources are named but no longer open, because the page has changed since. The model is told that the earlier answers describe the page as it was then, and reads the page again for the next question.
-
-A conversation can be opened on another page than the one it started on. The list shows which one that was.
 
 ## Several tabs
 

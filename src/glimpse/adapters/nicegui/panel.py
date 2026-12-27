@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -104,10 +105,9 @@ class GlimpsePanel(Element, component='panel.js'):
         self.keeper: ConversationKeeper | None = None
         name = _user_id(user) if history is not None else ''
         if history is not None and name:
-            self.keeper = ConversationKeeper(history, name, self._save_status)
+            self.keeper = ConversationKeeper(history, name, self._history_page, self._save_status)
             self.props['config']['history'] = True
             background_tasks.create(history.sweep(), name='glimpse delete expired conversations')
-        self._path = _compat.page_url(client)
         self._tab_key = _compat.page_key(client)
         self._pad: ScratchPad | None = None
         self.scratch_pad()  # So that an empty one says what it is for.
@@ -162,11 +162,18 @@ class GlimpsePanel(Element, component='panel.js'):
     def _save(self) -> None:
         if self.keeper is not None:
             if self.session.turns:
-                redact = self.session.config.redact or str
-                self.keeper.save(self.session.saved(MAX_SAVED_TURNS, for_storage=True), redact(self._path))
+                self.keeper.save(self.session.saved(MAX_SAVED_TURNS, for_storage=True))
             else:
                 self.keeper.new()
         self._save_in_tab()
+
+    def _history_page(self) -> str:
+        """The page whose conversations the user sees here. Another page has other data, and maybe another assistant."""
+        path = _compat.page_url(self.client)
+        redact = self.session.config.redact
+        name = redact(path) if redact else path
+        # redact= can turn the paths of two customers into the same text, and their conversations must stay apart.
+        return name if name == path else f'{name}#{hashlib.sha256(path.encode()).hexdigest()[:16]}'
 
     def _save_in_tab(self) -> None:
         if self._tab is None:
@@ -192,7 +199,7 @@ class GlimpsePanel(Element, component='panel.js'):
             return
         shown: list[dict[str, Any]] = []
         try:
-            shown = [{'id': item.id, 'title': item.title, 'page': item.page, 'updated': item.updated}
+            shown = [{'id': item.id, 'title': item.title, 'updated': item.updated}
                      for item in await self.keeper.list()]
         except Exception:
             log.exception('Glimpse could not list the saved conversations')

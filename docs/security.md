@@ -61,7 +61,7 @@ Off unless you mark an area with `scratch_pad=`. The model chooses data and a ki
 
 ## Saved conversations
 
-Off unless you pass `history=`. Then questions and answers, which hold page data, are written to the folder or bucket you name, after `redact=`. Each user reaches only the folder of the id that `user=` gives, and the browser can only name a conversation inside it. So `user=` must come from your login, never from something the user can edit. What is read back is checked again before it is shown. See [history.md](history.md) for what is saved, how to delete it and the permissions a bucket needs.
+Off unless you pass `history=`. Then questions and answers, which hold page data, are written to the folder or bucket you name, after `redact=`. Each user reaches only the folder of the id that `user=` gives, and the browser can only name a conversation of the same page inside it. So `user=` must come from your login, never from something the user can edit. What is read back is checked again before it is shown. See [history.md](history.md) for what is saved, how to delete it and the permissions a bucket needs.
 
 ## Page actions
 

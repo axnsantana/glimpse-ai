@@ -43,8 +43,6 @@ class SavedConversation:
     id: str
     title: str
     """The first question, after redact=."""
-    page: str
-    """The path of the page it is about."""
     created: float
     updated: float
 
@@ -53,20 +51,21 @@ class HistoryStore(Protocol):
     """Where conversations are kept. Write one for your own database, with plain or async methods.
 
     A conversation is a dict of JSON values with id, title, page, created, updated, revision and state. Keep it as it
-    is. user is what attach(user=...) returned, and every method must stay within that user's conversations.
-    Plain methods run in a thread. Raise any exception when something fails.
+    is. user is what attach(user=...) returned, and page is the path of the page the conversation is about. Every method
+    must stay within that user's conversations on that page. Plain methods run in a thread. Raise any exception when
+    something fails.
     """
 
-    def list(self, user: str) -> list[SavedConversation]:
-        """The user's conversations, the most recent first. Up to 50 are shown."""
+    def list(self, user: str, page: str) -> list[SavedConversation]:
+        """The user's conversations on this page, the most recent first. Up to 50 are shown."""
 
-    def load(self, user: str, id: str) -> dict[str, Any] | None:
-        """One conversation, or None if this user has none with this id."""
+    def load(self, user: str, page: str, id: str) -> dict[str, Any] | None:
+        """One conversation, or None if this user has none with this id on this page."""
 
     def save(self, user: str, conversation: dict[str, Any]) -> None:
-        """Add it, or replace the one with the same id."""
+        """Add it to the page in conversation['page'], or replace the one with the same id."""
 
-    def delete(self, user: str, id: str) -> None:
+    def delete(self, user: str, page: str, id: str) -> None:
         """Remove it. Not an error if it is gone."""
 
     # Optional, and needed for keep_days=: delete_older(self, before: float) removes the conversations of every user
@@ -90,17 +89,17 @@ class FileHistory:
         self._files = _Remote(text, options) if '://' in text else _Folder(Path(text).expanduser().resolve())
 
     @staticmethod
-    def _folder(user: str) -> str:
-        # The hash keeps an id such as "../ana" inside its own folder, and keeps names out of bucket listings.
-        return hashlib.sha256(user.encode()).hexdigest()
+    def _folder(user: str, page: str) -> str:
+        # The hashes keep an id such as "../ana" inside its own folder, and keep names out of bucket listings.
+        return f'{_hash(user)}/{_hash(page)}'
 
-    def _path(self, user: str, id: str) -> str:
+    def _path(self, user: str, page: str, id: str) -> str:
         if not _ID.fullmatch(id):
             raise ValueError('Not a conversation id.')
-        return f'{self._folder(user)}/{id}.json'
+        return f'{self._folder(user, page)}/{id}.json'
 
-    def list(self, user: str) -> list[SavedConversation]:
-        found = [(path, changed) for path, changed in self._files.found(self._folder(user)) if _is_conversation(path)]
+    def list(self, user: str, page: str) -> list[SavedConversation]:
+        found = [(path, changed) for path, changed in self._files.found(self._folder(user, page)) if _is_conversation(path)]
         newest = [path for path, _ in sorted(found, key=lambda item: item[1], reverse=True)[:MAX_LISTED]]
         conversations = []
         for path, head in zip(newest, self._files.heads(newest), strict=True):
@@ -125,10 +124,10 @@ class FileHistory:
                 return None
             info = json.loads(data)['info']
         return SavedConversation(id=path.rsplit('/', 1)[-1].removesuffix('.json'), title=str(info['title']),
-                                 page=str(info['page']), created=float(info['created']), updated=float(info['updated']))
+                                 created=float(info['created']), updated=float(info['updated']))
 
-    def load(self, user: str, id: str) -> dict[str, Any] | None:
-        data = self._files.read(self._path(user, id))
+    def load(self, user: str, page: str, id: str) -> dict[str, Any] | None:
+        data = self._files.read(self._path(user, page, id))
         if data is None:
             return None
         saved = json.loads(data)
@@ -138,17 +137,17 @@ class FileHistory:
         info = {key: value for key, value in conversation.items() if key != 'state'}
         text = (f'{{"info": {json.dumps(info, ensure_ascii=False)},\n'
                 f'"state": {json.dumps(conversation["state"], ensure_ascii=False)}}}\n')
-        self._files.write(self._path(user, conversation['id']), text.encode('utf-8', 'replace'))
+        self._files.write(self._path(user, conversation['page'], conversation['id']), text.encode('utf-8', 'replace'))
 
-    def delete(self, user: str, id: str) -> None:
-        self._files.remove(self._path(user, id))
+    def delete(self, user: str, page: str, id: str) -> None:
+        self._files.remove(self._path(user, page, id))
 
     def delete_all(self, user: str) -> int:
-        """Delete every conversation of one user, for example when they ask to be forgotten. Returns how many.
+        """Delete every conversation of one user, on every page, for example when they ask to be forgotten. Returns how many.
 
         user is what attach(user=...) returns for them. A tab they still have open stops saving its conversation.
         """
-        paths = [path for path, _ in self._files.found(self._folder(str(user))) if _is_conversation(path)]
+        paths = [path for path, _ in self._files.found(_hash(str(user))) if _is_conversation(path)]
         for path in paths:
             self._files.remove(path)
         return len(paths)
@@ -161,11 +160,20 @@ class FileHistory:
         return len(paths)
 
 
+def _hash(name: str) -> str:
+    return hashlib.sha256(name.encode()).hexdigest()
+
+
 def _is_conversation(path: str) -> bool:
     """Only files Glimpse wrote, so that a cleanup never removes anything else kept at the same place."""
     folder, _, name = path.rpartition('/')
-    return bool(re.fullmatch(r'[0-9a-f]{64}', folder) and _ID.fullmatch(name.removesuffix('.json'))
+    return bool(re.fullmatch(r'[0-9a-f]{64}/[0-9a-f]{64}', folder) and _ID.fullmatch(name.removesuffix('.json'))
                 and name.endswith('.json'))
+
+
+def _levels(folder: str) -> int:
+    """How many folders lie between this one and the conversations: files are at <user>/<page>/<conversation>.json."""
+    return 2 - len(folder.split('/')) if folder else 2
 
 
 class _Folder:
@@ -176,7 +184,7 @@ class _Folder:
 
     def found(self, folder: str = '') -> list[tuple[str, float]]:
         files = []
-        for path in self.root.glob(f'{folder}/*.json' if folder else '*/*.json'):
+        for path in self.root.glob('/'.join([*([folder] if folder else []), *['*'] * _levels(folder), '*.json'])):
             try:
                 files.append((path.relative_to(self.root).as_posix(), path.stat().st_mtime))
             except FileNotFoundError:
@@ -236,10 +244,10 @@ class _Remote:
         # A cached listing would miss what another server wrote.
         self.fs.invalidate_cache()
         try:
-            if folder:
-                entries = {entry['name']: entry for entry in self.fs.ls(self._full(folder), detail=True)}
+            if _levels(folder):
+                entries = self.fs.find(self._full(folder), maxdepth=_levels(folder) + 1, detail=True)
             else:
-                entries = self.fs.find(self.root, maxdepth=2, detail=True)
+                entries = {entry['name']: entry for entry in self.fs.ls(self._full(folder), detail=True)}
         except FileNotFoundError:
             return []
         prefix = f'{self.root.lstrip("/")}/'
@@ -323,6 +331,8 @@ class SavedHistory:
 class _Open:
     """The conversation a panel shows, and what is known about its saved copy."""
 
+    page: str
+    """The page it started on, where it stays even if the user moves on without a page load."""
     id: str = field(default_factory=lambda: secrets.token_hex(16))
     created: float = field(default_factory=time.time)
     exists: bool = False
@@ -334,26 +344,31 @@ class _Open:
 
 
 class ConversationKeeper:
-    """Saves one user's conversations for one panel, and lists, opens and deletes them."""
+    """Saves one user's conversations for one panel, and lists, opens and deletes those of the page it is on."""
 
-    def __init__(self, saved: SavedHistory, user: str, on_status: Callable[[str], None]) -> None:
+    def __init__(self, saved: SavedHistory, user: str, page: Callable[[], str],
+                 on_status: Callable[[str], None]) -> None:
         self.saved = saved
         self.user = user
+        self.page = page
+        """The page the panel is on now. It can change without a page load, with ui.sub_pages."""
         self.on_status = on_status
         """Called with "saved", "failed" or "deleted" after each attempt to save the conversation on screen."""
-        self.current = _Open()
+        self.current = _Open(page())
 
     def new(self) -> None:
         """The next answer starts another conversation. The one before it stays saved."""
-        self.current = _Open()
+        self.current = _Open(self.page())
 
-    def save(self, state: dict[str, Any], page: str) -> None:
+    def save(self, state: dict[str, Any]) -> None:
         """Save the conversation in the background. While one save runs, only the latest state waits."""
         question = next((turn['question'] for turn in state['turns'] if not turn['agent'] and turn['blocks']), '')
         if not question:
             return
         conversation = self.current
-        conversation.pending = {'title': _title(question), 'page': page, 'state': state}
+        if not (conversation.exists or conversation.writing or conversation.deleted):
+            conversation.page = self.page()  # Its first answer. The user may have moved on since the panel was made.
+        conversation.pending = {'title': _title(question), 'state': state}
         if conversation.writing is None or conversation.writing.done():
             conversation.writing = asyncio.create_task(self._write(conversation), name='glimpse save conversation')
 
@@ -370,7 +385,7 @@ class ConversationKeeper:
 
     async def _write_one(self, conversation: _Open, data: dict[str, Any]) -> str:
         if conversation.exists and not conversation.deleted:
-            stored = await self.saved.call('load', self.user, conversation.id)
+            stored = await self.saved.call('load', self.user, conversation.page, conversation.id)
             if stored is None:
                 conversation.deleted = True
             elif stored.get('revision') not in conversation.revisions:
@@ -382,23 +397,24 @@ class ConversationKeeper:
         # Noted before writing: a save that timed out may still arrive.
         conversation.revisions.append(revision)
         await self.saved.call('save', self.user, {
-            'id': conversation.id, 'title': data['title'], 'page': data['page'], 'created': conversation.created,
+            'id': conversation.id, 'title': data['title'], 'page': conversation.page, 'created': conversation.created,
             'updated': time.time(), 'revision': revision, 'state': data['state']})
         conversation.exists = True
         return 'saved'
 
     async def list(self) -> list[SavedConversation]:
-        found = await self.saved.call('list', self.user)
+        found = await self.saved.call('list', self.user, self.page())
         return [conversation for conversation in found if conversation.updated >= self.saved.cutoff][:MAX_LISTED]
 
     async def load(self, id: Any) -> dict[str, Any] | None:
-        """Read one of this user's conversations. Call opened() once it is on screen."""
+        """Read one of this user's conversations on this page. Call opened() once it is on screen."""
         if not isinstance(id, str) or not _ID.fullmatch(id):
             return None
-        return await self.saved.call('load', self.user, id)
+        return await self.saved.call('load', self.user, self.page(), id)
 
     def opened(self, conversation: dict[str, Any]) -> None:
-        self.current = _Open(id=conversation['id'], created=float(conversation['created']), exists=True,
+        self.current = _Open(page=str(conversation['page']), id=conversation['id'],
+                             created=float(conversation['created']), exists=True,
                              revisions=[str(conversation['revision'])])
 
     async def delete(self, id: Any) -> bool:
@@ -410,18 +426,18 @@ class ConversationKeeper:
             conversation.deleted = True
             if conversation.writing is not None:
                 await asyncio.wait({conversation.writing})
-        await self.saved.call('delete', self.user, id)
+        await self.saved.call('delete', self.user, conversation.page if conversation else self.page(), id)
         return conversation is not None
 
     def mark(self) -> dict[str, Any]:
         """What keep_history= needs to go on saving to the same conversation after a reload."""
         current = self.current
-        return {'id': current.id, 'created': current.created, 'exists': current.exists, 'deleted': current.deleted,
-                'revisions': list(current.revisions)}
+        return {'id': current.id, 'page': current.page, 'created': current.created, 'exists': current.exists,
+                'deleted': current.deleted, 'revisions': list(current.revisions)}
 
     def resume(self, mark: Any) -> None:
         if isinstance(mark, dict) and _ID.fullmatch(str(mark.get('id'))):
-            self.current = _Open(id=mark['id'], created=float(mark['created']), exists=bool(mark['exists']),
+            self.current = _Open(page=mark['page'], id=mark['id'], created=float(mark['created']), exists=bool(mark['exists']),
                                  deleted=bool(mark['deleted']), revisions=list(mark['revisions']))
 
 

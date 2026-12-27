@@ -581,7 +581,7 @@ export default {
       this.saveStatus.textContent = text;
     },
     showHistory(saved, problem) {
-      // Titles and pages come from the server as plain text, and go in with textContent only.
+      // Titles come from the server as plain text, and go in with textContent only.
       if (!saved) this.$emit("glimpse_history", {});
       else if (!this.historyBox) return;  // Closed while it was loading.
       this.hideHistory();
@@ -606,7 +606,7 @@ export default {
       const open = make("button", "reopen");
       open.type = "button";
       open.appendChild(make("span", "title", item.title));
-      open.appendChild(make("span", "when", `${this.dateText(item.updated)} · ${item.page}`));
+      open.appendChild(make("span", "when", this.dateText(item.updated)));
       open.title = item.title;
       open.addEventListener("click", () => {
         open.disabled = true;

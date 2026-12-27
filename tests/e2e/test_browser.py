@@ -957,7 +957,7 @@ def test_a_saved_conversation_reopens_on_a_new_server(page, serve, tmp_path, mon
     page.goto(f'{first}/?user=ben')
     open_panel(page)
     history.click()
-    panel.get_by_text('No saved conversations yet.').wait_for()
+    panel.get_by_text('No saved conversations on this page yet.').wait_for()
     assert not page.errors
 
 

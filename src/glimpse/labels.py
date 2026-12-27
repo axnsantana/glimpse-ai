@@ -55,7 +55,7 @@ BROWSER_LABELS = MappingProxyType({
     'decline': "Don't allow",
     # Saved conversations, with history=.
     'history': 'History',
-    'history_empty': 'No saved conversations yet.',
+    'history_empty': 'No saved conversations on this page yet.',
     'history_loading': 'Loading…',
     'history_back': 'Back',
     'history_delete': 'Delete',
