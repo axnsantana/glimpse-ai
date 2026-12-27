@@ -187,6 +187,7 @@ async def test_change_undo_remove_and_clear(user: User):
     assert [card.id for card in pad.body.default_slot.children] == [item.card.id for item in pad.items], 'in the same place'
 
     await call(user, state, 'pad_remove', item_id='pad-1')
+    assert panel.session.turns[-1].view()['actions'][0]['arguments'] == [['item', 'Sales']], 'its title, not its id'
     assert [item.id for item in pad.items] == ['pad-2']
     await panel.session.undo(panel.session.turns[-1].id, 0)
     assert [item.id for item in pad.items] == ['pad-1', 'pad-2']

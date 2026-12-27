@@ -17,6 +17,7 @@
 - **Fixed: a wrong path for pages with parameters.** On a page such as `/customer/{id}`, the model was told `/customer/customer/7` instead of `/customer/7`.
 - **Fixed: an answer could describe the page as it was before an action.** For example, flagging an order redraws the grid, which clears its filter, and the answer still said the filter was on. The assistant is now told what is different on the page after each action.
 - **Fixed: an answer could end with an internal note.** After page actions, some models copied Glimpse's own record of them, such as `[Actions in this answer: set_control(...): done]`, into their answer. It is now taken out before the answer is shown, copied, rated or saved.
+- **Names instead of ids.** The approval card and the list of finished actions name the table, chart or map an action is for, such as `element: Orders`, where they showed an internal id. `ActionRecord` has the name as `target`, and still has the id in `arguments`.
 - **`keep_history=` tells addresses with another query apart on every page.** Before, it did so only on `/`.
 
 ## 0.8.2 (2026-12-23)

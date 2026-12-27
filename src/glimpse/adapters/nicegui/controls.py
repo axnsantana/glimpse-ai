@@ -45,7 +45,7 @@ def control_actions(client: Client, page: PageContext, allowed: Any) -> list[Act
     def rules(arguments: dict[str, Any]) -> dict[str, Any]:
         snapshot = controls[arguments['element_id']]
         asks = snapshot.control != 'allow'
-        return {'label': f'Set {snapshot.label or snapshot.id}', 'level': 'change' if asks else 'view', 'confirm': asks}
+        return {'label': f'Set {snapshot.label or snapshot.kind}', 'level': 'change' if asks else 'view', 'confirm': asks}
 
     async def set_control(element_id: str, value: Any = None, values: list[Any] | None = None) -> Undoable | str:
         # An earlier action in this answer may have changed the options, and the page was read again since.
