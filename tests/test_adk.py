@@ -18,6 +18,7 @@ from nicegui.testing import User
 
 import glimpse
 from glimpse import AdkEngine, ChatSession, GlimpseConfig, PageContext
+from glimpse.config import Pricing
 from glimpse.engine import as_engine
 from glimpse.engines import resolve_engine
 from glimpse.prompt import DEFAULT_SYSTEM_PROMPT
@@ -47,6 +48,15 @@ def call_reply(name: str, arguments: dict[str, Any]) -> list[LlmResponse]:
     return [LlmResponse(content=types.Content(role='model', parts=[
         types.Part(function_call=types.FunctionCall(id=f'adk-{name}', name=name, args=arguments))]),
         usage_metadata=types.GenerateContentResponseUsageMetadata(prompt_token_count=40, candidates_token_count=3))]
+
+
+def cached(replies: list[LlmResponse], read: int, stored: int | None = None) -> list[LlmResponse]:
+    """The same replies, with the prompt cache counts ADK reports: a field, and for Claude also an extra attribute."""
+    usage = replies[-1].usage_metadata
+    usage.cached_content_token_count = read
+    if stored is not None:
+        object.__setattr__(usage, 'cache_creation_input_tokens', stored)
+    return replies
 
 
 class ScriptedLlm(BaseLlm):
@@ -134,6 +144,16 @@ async def test_page_tools_run_inside_adk_and_are_recorded():
     assert response.name == 'aggregate_rows'
     assert response.response['result'].startswith('<tool_result>') and '"result": 30' in response.response['result']
     assert turn.usage.input_tokens == 90
+
+
+async def test_cached_tokens_are_counted_and_priced():
+    model = scripted(cached(call_reply('get_rows', {'element_id': 'table-1'}), read=0, stored=30),
+                     cached(text_reply('Three rows.', prompt_tokens=100), read=60))
+    turn, _, _ = await run(AdkEngine(LlmAgent(name='analyst', model=model)))
+    usage = turn.usage
+    assert (usage.input_tokens, usage.cache_read_tokens, usage.cache_write_tokens) == (140, 60, 30)
+    cost = Pricing(input=10.0).cost(usage)
+    assert cost == pytest.approx((50 * 10 + 60 * 1 + 30 * 12.5) / 1_000_000)
 
 
 async def test_bad_tool_input_goes_back_to_the_agent_as_an_error():
@@ -224,6 +244,7 @@ async def test_a_built_agent_runs_on_real_gemini_wire_format(provider, monkeypat
     turn, _, _ = await run(AdkEngine(model='gemini:gemini-flash-latest', api_key='gemini-key'))
     assert turn.status == 'done', turn.error
     assert turn.text.endswith('The total is 30 [ref:table-1].')
+    assert turn.usage.input_tokens == 140 and turn.usage.cache_read_tokens == 50
     assert [call['name'] for call in turn.tool_calls] == ['aggregate_rows']
     first, second = fake.requests
     assert fake.headers[0]['x-goog-api-key'] == 'gemini-key'

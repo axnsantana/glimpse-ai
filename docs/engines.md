@@ -84,7 +84,7 @@ For each question, the adapter:
 - **Copies your agent**, so your object is never changed, and adds the four read-only page tools to every `LlmAgent` in it, next to your own tools.
 - **Puts Glimpse's rules for page data in front of each instruction.** They say that page text is data, how to cite elements, and to say "not on this page" instead of guessing. Your instruction follows them. Pass `glimpse.AdkEngine(agent, glimpse_rules=False)` to rely on your own.
 - **Starts a new in-memory ADK session** holding the conversation so far as text, with the page state in the last message. Glimpse keeps and budgets the history, so one agent serves every user without sharing state.
-- **Maps ADK events onto Glimpse events.** Text streams, tool calls show as progress and in the inspector, and token usage is summed. No ADK type reaches the panel.
+- **Maps ADK events onto Glimpse events.** Text streams, tool calls show as progress and in the inspector, and token usage is summed, with what the model read from its prompt cache ([Gemini's own caching](models.md#geminis-own-caching)). No ADK type reaches the panel.
 
 For a team, pass an ADK `Workflow`:
 

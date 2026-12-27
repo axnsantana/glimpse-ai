@@ -134,6 +134,7 @@ class _GeminiConversation:
                 if chunk.usage_metadata:
                     usage = chunk.usage_metadata
                     result.input_tokens = usage.prompt_token_count or 0
+                    result.cache_read_tokens = usage.cached_content_token_count or 0
                     result.output_tokens = (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
                 if chunk.prompt_feedback and chunk.prompt_feedback.block_reason:
                     blocked = str(chunk.prompt_feedback.block_reason)
