@@ -217,7 +217,7 @@ def _usage_dict(usage: Usage | None) -> dict[str, Any] | None:
     if usage is None:
         return None
     return {'input': usage.input_tokens, 'output': usage.output_tokens, 'model': usage.model, 'cost': usage.cost,
-            'estimated': usage.estimated}
+            'cached': usage.cache_read_tokens, 'estimated': usage.estimated}
 
 
 class ChatSession:

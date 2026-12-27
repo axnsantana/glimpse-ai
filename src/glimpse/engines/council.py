@@ -67,10 +67,14 @@ class _Said:
 class _Totals:
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
     def add(self, usage: Usage) -> None:
         self.input_tokens += usage.input_tokens
         self.output_tokens += usage.output_tokens
+        self.cache_read_tokens += usage.cache_read_tokens
+        self.cache_write_tokens += usage.cache_write_tokens
 
 
 class CouncilEngine:
@@ -205,7 +209,8 @@ class CouncilEngine:
         for notice in final.notices:
             yield Custom('glimpse.notice', notice)
         yield usage_event(Usage(input_tokens=totals.input_tokens, output_tokens=totals.output_tokens,
-                                model=self.model or ''))
+                                model=self.model or '', cache_read_tokens=totals.cache_read_tokens,
+                                cache_write_tokens=totals.cache_write_tokens))
 
     async def _role(self, role: DirectEngine, sent: list[Message], page: PageContext, step: str, totals: _Totals,
                     name: str, *, stream: bool = False) -> AsyncIterator[EngineEvent | _Said]:

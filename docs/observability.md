@@ -56,7 +56,7 @@ glimpse.attach(
 |---|---|---|
 | `invoke_agent glimpse` | One per question, the root | `gen_ai.conversation.id` (random per panel session), `gen_ai.request.model`, `glimpse.engine`, `glimpse.turn.status`, token usage, `glimpse.cost` with `pricing=`, budget use (`glimpse.budget.*`, `glimpse.detail_level`, `glimpse.history.dropped_messages`), `glimpse.tool_calls`, `glimpse.inference_calls`, sanitizer counts, `error.type` |
 | `glimpse.capture` | Reading the page | `glimpse.page.elements`, `glimpse.page.notes` |
-| `chat {model}` | Each model call of the direct, council and LangGraph engines | `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.request.reasoning.level`, `gen_ai.response.finish_reasons`, token usage, `gen_ai.response.time_to_first_chunk` |
+| `chat {model}` | Each model call of the direct, council and LangGraph engines | `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.request.reasoning.level`, `gen_ai.response.finish_reasons`, token usage, with what Claude read from and stored in its prompt cache, `gen_ai.response.time_to_first_chunk` |
 | `execute_tool {name}` | Each page tool call, and with the LangGraph engine your agent's own tools too | `gen_ai.tool.call.id`, `glimpse.tool.element_id`, `glimpse.tool.truncated`, `error.type` for a rejected call |
 | `invoke_agent actor`, `critic`, `mediator` | Each council role, holding its own model and tool spans | `glimpse.council.verdict` on the critic. The root gets `glimpse.council.outcome`: approved, revised, mediated or no_draft |
 | ADK's own spans | With the ADK engine | ADK's `invoke_agent`, `generate_content` and `execute_tool`, in the same trace. Glimpse adds `glimpse.tool.element_id` to its page tools |

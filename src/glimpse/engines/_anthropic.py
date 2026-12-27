@@ -27,11 +27,13 @@ ADAPTIVE_THINKING_PREFIXES = (
 SERVER_FALLBACK_MODELS = ('claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5')
 FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 MAX_JSON_RETRIES = 2
+CACHE = {'type': 'ephemeral'}
+"""Keeps the text before it for 5 minutes, counted again from each use."""
 
 
 class AnthropicProvider:
     def __init__(self, model: str, *, api_key: str | None, base_url: str | None, max_output_tokens: int,
-                 effort: str, vertex: GoogleCloud | None = None) -> None:
+                 effort: str, vertex: GoogleCloud | None = None, prompt_cache: str | None = 'instructions') -> None:
         try:
             import anthropic
         except ImportError as error:
@@ -44,6 +46,8 @@ class AnthropicProvider:
         self.fallbacks = vertex is None and base_url is None
         # Vertex AI supports eager tool input streaming. A proxy may reject the field.
         self.eager_tools = base_url is None
+        # A proxy may reject cache_control too.
+        self.prompt_cache = prompt_cache if base_url is None else None
         self.max_output_tokens = max_output_tokens
         self.effort = effort
         arguments: dict[str, Any] = {}
@@ -85,6 +89,13 @@ class _AnthropicConversation:
             'system': self.system,
             'messages': self.messages,
         }
+        if provider.prompt_cache and self.system:
+            # The tools come before the system prompt in the request, so this one mark stores both. Claude ignores
+            # the mark when they are shorter than the model's minimum, and then charges nothing extra.
+            parameters['system'] = [{'type': 'text', 'text': self.system, 'cache_control': CACHE}]
+        if provider.prompt_cache == 'conversation':
+            # Marks the last block, so each tool round reads what the one before it stored.
+            parameters['messages'] = _marked(self.messages)
         if self.tools:
             parameters['tools'] = [self._tool(tool) for tool in self.tools]
             # Once the transcript holds tool calls the tools must stay listed, so the last
@@ -110,7 +121,7 @@ class _AnthropicConversation:
         anthropic = provider.anthropic
         parameters = self._parameters(use_tools)
         json_retries = 0
-        pause_input = pause_output = 0
+        pause_input = pause_output = cache_read = cache_write = 0
         while True:
             try:
                 messages_api = provider.client.beta.messages if 'betas' in parameters else provider.client.messages
@@ -156,7 +167,10 @@ class _AnthropicConversation:
                     raise safe from error
                 raise
 
-            pause_input += _input_tokens(message.usage)
+            attempts = _attempts(message.usage)
+            cache_read += _sum(attempts, 'cache_read_input_tokens')
+            cache_write += _sum(attempts, 'cache_creation_input_tokens')
+            pause_input += sum(_sum(attempts, name) for name in INPUT_FIELDS)
             pause_output += message.usage.output_tokens or 0
             if message.stop_reason != 'pause_turn':
                 break
@@ -164,7 +178,7 @@ class _AnthropicConversation:
             parameters = self._parameters(use_tools)
 
         result = RoundResult(stop_reason=message.stop_reason or '', input_tokens=pause_input,
-                             output_tokens=pause_output)
+                             output_tokens=pause_output, cache_read_tokens=cache_read, cache_write_tokens=cache_write)
         calls = [block for block in message.content if block.type == 'tool_use']
         if message.stop_reason == 'refusal':
             result.notice = 'The model declined to answer this question.'
@@ -207,12 +221,27 @@ def _echoable(content: list[Any]) -> list[Any]:
     return [block for index, block in enumerate(content) if index > boundary or block.type == 'text']
 
 
-def _input_tokens(usage: Any) -> int:
-    """Sum all attempts. With a fallback, top-level usage covers only the attempt that finished."""
-    iterations = getattr(usage, 'iterations', None)
-    parts = iterations if iterations else [usage]
-    total = 0
-    for part in parts:
-        total += (part.input_tokens or 0) + (getattr(part, 'cache_read_input_tokens', 0) or 0)
-        total += getattr(part, 'cache_creation_input_tokens', 0) or 0
-    return total
+INPUT_FIELDS = ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')
+"""Claude reports the three apart: input_tokens leaves out what was read from or stored in the cache."""
+
+
+def _marked(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The same messages, with a cache mark on the last block. The originals stay unmarked for the next round."""
+    *before, last = messages
+    content = last['content']
+    if isinstance(content, str):
+        blocks = [{'type': 'text', 'text': content, 'cache_control': CACHE}]
+    elif isinstance(content[-1], dict):
+        blocks = [*content[:-1], {**content[-1], 'cache_control': CACHE}]
+    else:
+        return messages  # A paused answer of the model's own, which goes back unchanged.
+    return [*before, {**last, 'content': blocks}]
+
+
+def _attempts(usage: Any) -> list[Any]:
+    """The usage of every attempt. With a fallback, top-level usage covers only the attempt that finished."""
+    return list(getattr(usage, 'iterations', None) or [usage])
+
+
+def _sum(attempts: list[Any], name: str) -> int:
+    return sum(getattr(attempt, name, 0) or 0 for attempt in attempts)

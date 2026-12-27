@@ -6,6 +6,7 @@
 - **`ui.table` can be searched and sorted.** `sort_table` and `clear_table_filters` now work on `ui.table`, and the new `search_table` shows the rows that contain a text.
 - **Copy an answer.** Each answer has a copy button. Tables paste into a spreadsheet as cells, and a cell that would run as a formula is made harmless.
 - **Rate an answer.** `attach(on_feedback=...)` adds thumbs up and down with an optional comment, and calls your function with a `glimpse.Feedback`. With `telemetry=` on, the rating also joins the answer's trace, and a `glimpse.feedback` metric counts them. The comment is recorded only when content capture is on.
+- **Prompt caching with Claude.** The direct and council engines now ask Claude to keep the instructions and tools for 5 minutes, so tool rounds and later questions read them at a lower price. `DirectEngine(prompt_cache="conversation")` adds the page and the conversation, and `None` turns it off. `pricing=` takes `cache_read` and `cache_write`, and `Usage` reports both. See [docs/models.md](docs/models.md#prompt-caching).
 
 ## 0.8.2 (2026-12-23)
 

@@ -60,6 +60,8 @@ FINISH_REASONS = 'gen_ai.response.finish_reasons'
 TIME_TO_FIRST_CHUNK = 'gen_ai.response.time_to_first_chunk'
 INPUT_TOKENS = 'gen_ai.usage.input_tokens'
 OUTPUT_TOKENS = 'gen_ai.usage.output_tokens'
+CACHE_READ_TOKENS = 'gen_ai.usage.cache_read.input_tokens'
+CACHE_WRITE_TOKENS = 'gen_ai.usage.cache_creation.input_tokens'
 TOOL_NAME = 'gen_ai.tool.name'
 TOOL_TYPE = 'gen_ai.tool.type'
 TOOL_DESCRIPTION = 'gen_ai.tool.description'
@@ -341,6 +343,11 @@ def _engine_name(engine: Any) -> str:
     return names.get(type(engine).__name__, 'custom')
 
 
+def _cache_attributes(read: int, write: int) -> dict[str, int]:
+    """Both are part of the input tokens. Left out when no prompt cache was used."""
+    return {CACHE_READ_TOKENS: read, CACHE_WRITE_TOKENS: write} if read or write else {}
+
+
 def _safe(function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
     try:
         return function(*args, **kwargs)
@@ -490,11 +497,13 @@ class TurnTrace:
         return ModelCall(span, time.monotonic(), labels)
 
     def model_done(self, call: ModelCall, *, input_tokens: int = 0, output_tokens: int = 0, stop_reason: str = '',
-                   first_chunk: float | None = None, text: str = '', error_type: str = '') -> None:
+                   first_chunk: float | None = None, text: str = '', error_type: str = '', cache_read: int = 0,
+                   cache_write: int = 0) -> None:
         self.inference_calls += 1
         if call.span is None:
             return
-        attributes: dict[str, Any] = {INPUT_TOKENS: input_tokens, OUTPUT_TOKENS: output_tokens}
+        attributes: dict[str, Any] = {INPUT_TOKENS: input_tokens, OUTPUT_TOKENS: output_tokens,
+                                      **_cache_attributes(cache_read, cache_write)}
         if stop_reason:
             attributes[FINISH_REASONS] = [stop_reason]
         if first_chunk is not None:
@@ -599,6 +608,7 @@ class TurnTrace:
         if turn.usage is not None:
             attributes[INPUT_TOKENS] = turn.usage.input_tokens
             attributes[OUTPUT_TOKENS] = turn.usage.output_tokens
+            attributes.update(_cache_attributes(turn.usage.cache_read_tokens, turn.usage.cache_write_tokens))
             attributes['glimpse.usage.estimated'] = turn.usage.estimated
             if turn.usage.cost is not None:
                 attributes['glimpse.cost'] = turn.usage.cost

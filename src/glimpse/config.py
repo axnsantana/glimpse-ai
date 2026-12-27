@@ -20,13 +20,23 @@ VISIBILITY_POLICIES = ('visible', 'reachable')
 
 @dataclass(frozen=True)
 class Pricing:
-    """USD per million tokens. Supplied by the developer, because prices change."""
+    """USD per million tokens. Supplied by the developer, because prices change.
+
+    cache_read and cache_write are for prompt caching with Claude. Without them, storing counts as 1.25 times the
+    input price and reading as 0.1 times. Reading costs less than that on some models, so pass their own price.
+    """
 
     input: float = 0.0
     output: float = 0.0
+    cache_read: float | None = None
+    cache_write: float | None = None
 
     def cost(self, usage: Usage) -> float:
-        return (usage.input_tokens * self.input + usage.output_tokens * self.output) / 1_000_000
+        read = self.input * 0.1 if self.cache_read is None else self.cache_read
+        write = self.input * 1.25 if self.cache_write is None else self.cache_write
+        plain = usage.input_tokens - usage.cache_read_tokens - usage.cache_write_tokens
+        return (plain * self.input + usage.cache_read_tokens * read + usage.cache_write_tokens * write
+                + usage.output_tokens * self.output) / 1_000_000
 
 
 @dataclass(frozen=True)

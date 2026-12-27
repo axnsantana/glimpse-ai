@@ -811,8 +811,9 @@ export default {
       box.appendChild(parts);
       if (data.dropped_messages) box.appendChild(make("div", "", `${data.dropped_messages} older message(s) were left out to fit the budget.`));
       if (data.usage && !data.usage.estimated) {
+        const cached = data.usage.cached ? ` (${data.usage.cached.toLocaleString()} from cache)` : "";
         const cost = data.usage.cost === null ? "" : `, $${data.usage.cost.toFixed(4)}`;
-        box.appendChild(make("div", "", `Model reported ${data.usage.input.toLocaleString()} in, ${data.usage.output.toLocaleString()} out${cost}.`));
+        box.appendChild(make("div", "", `Model reported ${data.usage.input.toLocaleString()} in${cached}, ${data.usage.output.toLocaleString()} out${cost}.`));
       }
       if (data.tool_calls.length) {
         box.appendChild(make("div", "", "Tools used:"));
