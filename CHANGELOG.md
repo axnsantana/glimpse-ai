@@ -15,6 +15,7 @@
 - **Fixed: the page's query string reached the model.** Glimpse sends the path of the page and leaves out the query, which can hold tokens. With NiceGUI's current router it was sent for pages at a fixed address, such as `/?token=...`. It no longer is.
 - **Fixed: an answer stopped by "New chat" could come back.** Its text joined the history of the new conversation.
 - **Fixed: a wrong path for pages with parameters.** On a page such as `/customer/{id}`, the model was told `/customer/customer/7` instead of `/customer/7`.
+- **Fixed: an answer could end with an internal note.** After page actions, some models copied Glimpse's own record of them, such as `[Actions in this answer: set_control(...): done]`, into their answer. It is now taken out before the answer is shown, copied, rated or saved.
 - **`keep_history=` tells addresses with another query apart on every page.** Before, it did so only on `/`.
 
 ## 0.8.2 (2026-12-23)

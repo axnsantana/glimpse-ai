@@ -17,7 +17,7 @@ import enum
 import inspect
 import types
 import typing
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Literal
@@ -121,6 +121,39 @@ class ActionRecord:
                    'expired': 'not approved in time',
                    'failed': 'failed', 'unavailable': 'not available', 'limit': 'not run, too many actions'}
         return f'{self.name}({arguments}): {outcome.get(self.status, self.status)}'
+
+
+_NOTE_START = '[Actions in this answer:'
+
+
+def actions_note(records: Collection[ActionRecord]) -> str:
+    """The line the history keeps after an answer, so later answers know what was done. Empty without actions."""
+    return f'\n{_NOTE_START} {"; ".join(record.describe() for record in records)}]' if records else ''
+
+
+def strip_actions_note(text: str, *, streaming: bool = False) -> str:
+    """Take out a note a model wrote itself, copying the ones it saw in the history. The user never sees those.
+
+    While an answer streams, an unfinished note and the start of one at the very end are held back.
+    """
+    start = text.find(_NOTE_START)
+    while start != -1:
+        depth, end = 0, None
+        for index in range(start, len(text)):
+            depth += {'[': 1, ']': -1}.get(text[index], 0)
+            if depth == 0:
+                end = index + 1
+                break
+        if end is None:  # Never closed: what the note says ends with its line, unless more of it is still to come.
+            newline = text.find('\n', start)
+            end = len(text) if streaming or newline == -1 else newline
+        text = text[:start].rstrip() + text[end:]
+        start = text.find(_NOTE_START)
+    if streaming:
+        tail = text.rfind('[')
+        if tail != -1 and _NOTE_START.startswith(text[tail:]):
+            text = text[:tail]
+    return text
 
 
 def action(

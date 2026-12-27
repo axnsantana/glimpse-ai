@@ -12,7 +12,7 @@ from nicegui.testing import User
 
 import glimpse
 from glimpse import ChatSession, DirectEngine, GlimpseConfig, PageContext
-from glimpse.actions import schema_of
+from glimpse.actions import schema_of, strip_actions_note
 from glimpse.engine import as_engine
 from glimpse.engines.direct import RoundResult, ToolCall
 from glimpse.events import TextMessageContent
@@ -420,6 +420,38 @@ async def test_the_read_tools_see_the_page_after_an_action():
     await session.ask('Change it')
     turn = session.turns[-1]
     assert 'read again' in turn.text and '"After"' in turn.text
+
+
+NOTE = '[Actions in this answer: act(tags=["a", "b"]): done]'
+
+
+def test_a_note_the_model_copied_is_taken_out():
+    assert strip_actions_note(f'Done. {NOTE}') == 'Done.'
+    assert strip_actions_note(f'Done.\n{NOTE}\n{NOTE}') == 'Done.'
+    assert strip_actions_note(f'Done.\n{NOTE}\n\nSee [ref:table-1].') == 'Done.\n\nSee [ref:table-1].'
+    assert strip_actions_note('Done.\n[Actions in this answer: act(\nMore') == 'Done.\nMore'
+    assert strip_actions_note('See [ref:table-1] and [Act') == 'See [ref:table-1] and [Act'
+
+
+def test_no_part_of_a_copied_note_shows_while_the_answer_streams():
+    text = f'See [ref:table-1]. {NOTE}'
+    for length in range(len(text) + 1):
+        shown = strip_actions_note(text[:length], streaming=True)
+        assert 'Act' not in shown and 'See [ref:table-1].'.startswith(shown.rstrip()), shown
+    assert strip_actions_note(text, streaming=True) == 'See [ref:table-1].'
+
+
+async def test_a_copied_note_reaches_neither_the_panel_nor_the_history():
+    @glimpse.action(level='view')
+    def act() -> str:
+        """Act."""
+        return 'Acted.'
+
+    session = session_with(calling('act', {}, then=lambda page: ' [Actions in this answer: act(): done]'), [act])
+    await session.ask('Act')
+    turn = session.turns[-1]
+    assert turn.text.startswith('Acted.') and 'Actions in this answer' not in turn.text + str(turn.blocks)
+    assert session.history[-1].content.count('[Actions in this answer') == 1, 'only the one Glimpse adds'
 
 
 async def test_history_records_what_was_done_even_without_an_answer():
