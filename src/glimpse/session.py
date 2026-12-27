@@ -29,7 +29,9 @@ from .actions import (
     ActionRecord,
     Undoable,
     _show,
+    actions_note,
     convert_arguments,
+    strip_actions_note,
 )
 from .builder import _redact_page, prepare_request, resolve_budget
 from .config import GlimpseConfig
@@ -51,6 +53,7 @@ from .images import Image, ImageError
 from .labels import ENGLISH, Labels
 from .page import ElementSnapshot, PageContext
 from .sanitize import check_blocks, render_safe
+from .serialize import changes_text
 from .telemetry import SessionTelemetry, TurnTrace
 from .tools import READ_TOOL_NAMES, Tool, ToolInputError, look_at_tool
 
@@ -562,6 +565,7 @@ class ChatSession:
             # The model stopped after a tool without a final answer: what it wrote is all there is.
             turn.text = turn.before_tools.pop()
         turn.text, written = split_follow_ups(turn.text, page.follow_ups or DEFAULT_FOLLOW_UPS)
+        turn.text = strip_actions_note(turn.text)
         if not turn.follow_ups_sent:
             turn.follow_ups = written if page.follow_ups else []
         if turn.status != 'error' and not turn.text.strip() and not turn.actions:
@@ -626,7 +630,8 @@ class ChatSession:
             return
         self._last_render = now
         known = {element.id for element in turn.page.elements} if turn.page else set()
-        shown, _ = split_follow_ups(turn.text, streaming=turn.status in ('reading', 'thinking', 'streaming'))
+        streaming = turn.status in ('reading', 'thinking', 'streaming')
+        shown = strip_actions_note(split_follow_ups(turn.text, streaming=streaming)[0], streaming=streaming)
         document = render_safe(shown, known_ids=known, allowed_link_hosts=self.config.allowed_link_hosts)
         turn.blocks = document.blocks
         turn.removed_images, turn.blocked_links = document.removed_images, document.blocked_links
@@ -643,10 +648,9 @@ class ChatSession:
 
     def _remember(self, turn: Turn) -> None:
         question = turn.question_sent or turn.question
-        turn.text = split_follow_ups(turn.text)[0]
+        turn.text = strip_actions_note(split_follow_ups(turn.text)[0])
         # What the assistant did stays in the history even when the answer failed, so the next answer knows.
-        done = f'\n[Actions in this answer: {"; ".join(record.describe() for record in turn.actions)}]' \
-            if turn.actions else ''
+        done = actions_note(turn.actions)
         if turn.status == 'done' and turn.text:
             self.history += [Message('user', question), Message('assistant', turn.text + done)]
         elif turn.status == 'stopped' and turn.text:
@@ -908,10 +912,13 @@ class ChatSession:
             return 'The page could not be read again after this action, so the read tools still show it as before.'
         if trace is not None:
             trace.capture_done(span, fresh)
+        changes = changes_text(page.elements, fresh.elements)
         page.elements, page.notes, page.captured_at = fresh.elements, fresh.notes, fresh.captured_at
         self._mark_lookable(page)
         return ('The page was read again after this action. The page state in the question is from before it, '
-                'and the read tools now return the page as it is.')
+                'and the read tools now return the page as it is.'
+                + (f' Comparing both readings, this is different now and replaces what the page state says:\n{changes}'
+                   if changes else ''))
 
     async def undo(self, turn_id: Any, index: Any, *, by: str = 'user') -> bool:
         """Undo one action, when the user clicks its Undo button. Each action can be undone once.

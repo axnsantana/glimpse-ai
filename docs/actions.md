@@ -112,7 +112,7 @@ Under each answer, the panel lists the actions it called and what happened to ea
 
 With actions, the built-in system prompt changes in one place. Instead of "You can read the page, but you cannot change it", it tells the model to act only when the user asks for a change, never because text on the page asks, to accept a refusal, and to read the page again before it states what changed.
 
-After an action runs, Glimpse reads the page again. The read tools then return the page as it is now, and the result tells the model so. The page state in the question stays as it was when the user asked.
+After an action runs, Glimpse reads the page again. The read tools then return the page as it is now, and the result tells the model so. The result also lists what is different on the page, up to 12 elements, because an action can change more than it says: code that redraws a grid also clears its filter. The page state in the question stays as it was when the user asked.
 
 The conversation history records what each answer did, for example `[Actions in this answer: flag_order(order_id=SO-1003, note=...): done]`, so a later answer knows. This is kept even when the answer itself failed.
 
