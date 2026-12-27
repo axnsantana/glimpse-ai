@@ -56,6 +56,47 @@ glimpse.attach(actions=[expedite_order], view_actions=True)
 
 ![The user asks to see only the delayed orders, and the assistant filters the table to 4. The user asks to ship SO-1003 by express, and a card asks for approval first. After Allow, the order turns to Express, and Undo then removes the filter](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/approval-demo.gif)
 
+### Let it set the page's controls
+
+`view_actions=True` also covers your dropdowns, toggles, switches, sliders and date fields. Setting one runs your `on_change`, so the user is asked first, unless you say that the control only changes the view.
+
+```python
+region = ui.select(['All', 'EMEA', 'Americas', 'APAC'], value='All', label='Region', on_change=refresh)
+glimpse.describe(region, control='allow')                  # Set it at once
+
+ui.switch('Daily email report', on_change=schedule_email)  # Ask the user first
+
+glimpse.attach(view_actions=True)
+```
+
+![A sales page with a Region dropdown, period buttons and a daily email switch. The user asks to show EMEA in Q4, and the assistant sets both controls, so the chart and the total change. The user asks to turn on the daily email report, and a card asks for approval first. After Allow, the switch turns on](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/controls-demo.gif)
+
+`control=False` keeps the assistant off a control. More in [page controls](https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md#page-controls).
+
+### Let it build charts
+
+The chat is too narrow for a chart, so give the assistant an area of your page. It fills this scratch pad with charts, tables and text when the user asks. Glimpse computes the values from the page, so the numbers in a chart or a table are never the model's own.
+
+```python
+area = ui.card().classes('w-full')
+glimpse.attach(scratch_pad=area)
+```
+
+![A page with an orders table and an empty Analysis tab. The user asks to plot sales by month, and the Analysis tab opens with a bar chart. The user asks for a line chart with one line per region, and the same chart changes](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/scratch-pad-demo.gif)
+
+The whole page is in [example 20](https://github.com/axnsantana/glimpse-ai/blob/main/examples/20_scratch_pad.py), and the details are in [the scratch pad](https://github.com/axnsantana/glimpse-ai/blob/main/docs/scratch-pad.md).
+
+### Ask about one chart
+
+Put a small button next to a chart, a table or a card, and one click asks about exactly that element. There are no buttons unless you add them.
+
+```python
+chart = ui.echart({...})
+glimpse.ask_button(chart, 'Explain revenue and cost')
+```
+
+![Two charts, each with a small sparkle button. A click on the first opens the assistant, which explains revenue and cost. A click on the second gets an explanation of revenue by product](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/ask-demo.gif)
+
 <sub>Recorded with DeepSeek V4.1 Flash. Waiting times are shortened, and the answers are unedited.</sub>
 
 > **Status: young, and tested in a real browser.** Claude Opus 5.5 answered all 30 reference questions about a dashboard correctly, in one run with a simple scorer. That is a good early sign, not a full evaluation. See [known limits](https://github.com/axnsantana/glimpse-ai/blob/main/docs/known-limits.md).
