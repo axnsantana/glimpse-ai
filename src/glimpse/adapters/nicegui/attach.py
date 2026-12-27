@@ -224,11 +224,6 @@ def attach(
     overhead = getattr(resolved, 'overhead_text', None)
     if overhead is not None:
         check_budget(config.budget, overhead(PageContext()), count_tokens, getattr(resolved, 'reserved_tokens', 0))
-    agents = None
-    if mcp_mode is not None:
-        from .mcp import setup
-
-        agents = setup(mcp_mode, mcp_path, mcp_allow_remote)
     if isinstance(keep_history, bool):
         kept = DEFAULT_KEPT_TURNS if keep_history else 0
     elif isinstance(keep_history, int) and keep_history >= 0:
@@ -238,6 +233,17 @@ def attach(
     saved_history = _saved_history(history, user, keep_days, chat)
     if labels is not None and not callable(labels):
         Labels(labels)  # Raises here, not on a user's visit, when a name is unknown.
+    if scratch_pad is not None:
+        if not isinstance(scratch_pad, Element):
+            raise TypeError('scratch_pad= takes an element of this page, such as a ui.card(). At module level, mark the area '
+                            'on each page with glimpse.scratch_pad(element).')
+        mark_scratch_pad(scratch_pad)
+    # Last, because it changes the app: an attach() refused above must not leave a server behind.
+    agents = None
+    if mcp_mode is not None:
+        from .mcp import setup
+
+        agents = setup(mcp_mode, mcp_path, mcp_allow_remote)
     options = {'title': title, 'labels': labels, 'suggestions': tuple(suggestions),
                'width': width, 'resizable': resizable, 'push': push,
                'open': open,
@@ -248,11 +254,6 @@ def attach(
         with client.layout:
             return GlimpsePanel(client, resolved, config, **options)
 
-    if scratch_pad is not None:
-        if not isinstance(scratch_pad, Element):
-            raise TypeError('scratch_pad= takes an element of this page, such as a ui.card(). At module level, mark the area '
-                            'on each page with glimpse.scratch_pad(element).')
-        mark_scratch_pad(scratch_pad)
     if _compat.has_slot_context():
         client = ui.context.client
         _remove_existing(client)

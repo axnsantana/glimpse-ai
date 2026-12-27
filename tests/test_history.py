@@ -8,10 +8,11 @@ import os
 import time
 
 import pytest
-from nicegui import ui
+from nicegui import app, ui
 from nicegui.testing import User
 
 import glimpse
+from glimpse.adapters.nicegui.mcp import STATE_KEY
 from glimpse.history import MAX_LISTED, ConversationKeeper, FileHistory, SavedHistory
 from glimpse.sanitize import check_blocks
 
@@ -132,6 +133,8 @@ def test_stored_blocks_are_checked_again():
 def test_wrong_options_fail_at_setup(options, message):
     with pytest.raises(ValueError, match=message):
         glimpse.attach(**{'engine': 'offline', **options})
+    # A refused attach() must not leave its MCP server on the app.
+    assert not hasattr(app.state, STATE_KEY)
 
 
 def test_a_store_without_the_methods_fails_at_setup():
