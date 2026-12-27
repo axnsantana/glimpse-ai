@@ -740,3 +740,22 @@ async def test_18_reads_the_incidents_and_can_move_the_map(open_example):
         with user:
             shown = next(iter(ElementFilter(kind=ui.leaflet)))
         assert shown.zoom == 5
+
+
+# 19: conversations that outlive the server.
+
+
+async def test_19_each_user_reopens_their_own_conversations(open_example, tmp_path, monkeypatch):
+    monkeypatch.setenv('GLIMPSE_HISTORY', str(tmp_path))
+    async with open_example('19') as user:
+        await user.open('/?user=ana')
+        panel = panel_of(user)
+        assert '210' in (await ask(panel, 'Which city has the most units?')).text
+        await panel.keeper.current.writing
+        await user.open('/?user=ana')
+        panel = panel_of(user)
+        [item] = await panel.keeper.list()
+        await panel._open_saved(item.id)
+        assert [turn.question for turn in panel.session.turns] == ['Which city has the most units?']
+        await user.open('/?user=ben')
+        assert await panel_of(user).keeper.list() == []

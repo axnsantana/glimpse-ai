@@ -57,6 +57,10 @@ A bare `proxy_pass` that sets none of these headers passes requests from anywher
 location /_glimpse/mcp { return 404; }
 ```
 
+## If you use `history=`
+
+A folder must be on a disk that outlives the server. On Cloud Run and similar hosts the local disk is lost with each instance, so use a bucket. Several servers can share one location. The bucket needs `roles/storage.objectUser` for the account your app runs as. See [history.md](history.md).
+
 ## Not tested yet
 
 Caddy, Traefik and cloud load balancers, and HTTP/2 between the proxy and the browser. They need the same WebSocket support, and reports are welcome in [#14](https://github.com/axnsantana/glimpse-ai/issues/14).

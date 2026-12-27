@@ -20,6 +20,7 @@ from .engines import AdkEngine, CouncilEngine, DirectEngine, LangGraphEngine, Of
 from .events import Usage
 from .feedback import Feedback
 from .followups import FOLLOW_UPS_EVENT, follow_up_rules
+from .history import FileHistory, HistoryStore, SavedConversation
 from .images import Image, ImageError, ToolResult
 from .labels import LABELS
 from .page import ElementSnapshot, PageContext, Series, TableData
@@ -47,7 +48,9 @@ __all__ = [
     'Engine',
     'EngineError',
     'Feedback',
+    'FileHistory',
     'GlimpseConfig',
+    'HistoryStore',
     'Image',
     'ImageError',
     'LangGraphEngine',
@@ -55,6 +58,7 @@ __all__ = [
     'OfflineEngine',
     'PageContext',
     'Pricing',
+    'SavedConversation',
     'Series',
     'TableData',
     'Telemetry',

@@ -34,6 +34,8 @@ openai = ["openai>=3,<4"]
 # Vertex AI: Claude through the Anthropic SDK with Google auth, and Gemini through google-genai.
 vertex = ["anthropic[vertex]>=2.3,<3", "google-genai>=2.34,<3"]
 gemini = ["google-genai>=2.34,<3"]
+# History in Google Cloud Storage: attach(history="gs://...").
+gcs = ["gcsfs>=2025.3"]
 otel = ["opentelemetry-api>=1.30"]
 mcp = ["mcp>=2.4,<3"]
 adk = ["google-adk>=2.14,<3"]
@@ -48,6 +50,7 @@ langgraph = ["langchain>=1.3.9,<2", "langgraph>=1.2.4,<2"]
 dev = [
     "ag-ui-protocol>=1.0",
     "anthropic[vertex]>=2.3,<3",
+    "gcsfs>=2025.3",
     "google-adk>=2.14,<3",
     "google-genai>=2.34,<3",
     "langchain>=1.3.9,<2",

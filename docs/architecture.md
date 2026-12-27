@@ -438,7 +438,7 @@ With `mcp=True`, an agent such as Claude Code can use a page too. It is not an e
 
 | What | Lives in | Ends when |
 |---|---|---|
-| Conversation, history, totals | The `ChatSession` of one panel | The page is reloaded or closed. `keep_history=` saves it, as text, in NiceGUI's per-tab storage |
+| Conversation, history, totals | The `ChatSession` of one panel | The page is reloaded or closed. `keep_history=` saves it, as text, in NiceGUI's per-tab storage, and `history=` in a folder or bucket ([history.md](history.md)) |
 | Snapshot | The turn it answers | With the conversation |
 | Engine | One per `attach()` call. At module level, one for all users | The app stops, or the page goes |
 | MCP tokens | Memory of the app | The user disconnects, or the browser's last tab closes |
@@ -518,6 +518,7 @@ The model then sees `[gauge-15] gauge "Fuel" = 40`, with the unit under it. Set 
 | [`adapters/nicegui/panel.py`](../src/glimpse/adapters/nicegui/panel.py), [`panel.js`](../src/glimpse/adapters/nicegui/panel.js) | The panel, on the server and in the browser |
 | [`adapters/nicegui/mcp.py`](../src/glimpse/adapters/nicegui/mcp.py), [`mcp_server.py`](../src/glimpse/mcp_server.py) | Outside agents |
 | [`session.py`](../src/glimpse/session.py) | One conversation: questions, approvals, Undo, history, limits |
+| [`history.py`](../src/glimpse/history.py) | Saved conversations: the files, the store interface, and saving without holding up answers |
 | [`labels.py`](../src/glimpse/labels.py) | Every text the panel shows, and swapping them for `labels=` |
 | [`page.py`](../src/glimpse/page.py) | `PageContext`, `ElementSnapshot`, `TableData`, `Series` |
 | [`builder.py`](../src/glimpse/builder.py), [`serialize.py`](../src/glimpse/serialize.py), [`summarize.py`](../src/glimpse/summarize.py), [`tokens.py`](../src/glimpse/tokens.py) | The budget, the text format, statistics, token estimates |

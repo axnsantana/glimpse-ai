@@ -1,6 +1,7 @@
 """Every text of the panel replaced, to see that no English is left (#64)."""
 
 import re
+import tempfile
 
 from nicegui import ui
 
@@ -8,6 +9,8 @@ import glimpse
 from glimpse.tools import ToolInputError
 
 MARKED = {name: '«' + ''.join(re.findall(r'\{\w+\}', text)) + '»' for name, text in glimpse.LABELS.items()}
+
+HISTORY = tempfile.mkdtemp()
 
 
 async def scripted(messages, page):
@@ -27,7 +30,7 @@ async def scripted(messages, page):
 def page() -> None:
     ui.select(['1', '2'], value='1', label='0')
     glimpse.attach(engine=scripted, view_actions=True, open=True, title='#', labels=MARKED, suggestions=['3'],
-                   on_feedback=lambda feedback: None)
+                   on_feedback=lambda feedback: None, history=HISTORY, user='1')
 
 
 ui.run()

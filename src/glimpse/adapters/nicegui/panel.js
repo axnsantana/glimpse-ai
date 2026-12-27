@@ -31,7 +31,7 @@ button:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2
 .panel { position: fixed; top: 0; right: 0; bottom: 0; width: var(--width); max-width: 100vw; display: flex;
   flex-direction: column; background: var(--bg); border-left: 1px solid var(--line);
   box-shadow: -4px 0 18px rgba(0,0,0,.08); }
-.panel[hidden], .launcher[hidden], .comment[hidden] { display: none; }
+.panel[hidden], .launcher[hidden], .comment[hidden], .log[hidden] { display: none; }
 .grip { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: ew-resize; touch-action: none; z-index: 1; }
 .grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; }
 .grip:hover::after, .grip:focus-visible::after, .grip.dragging::after { background: var(--accent); }
@@ -127,6 +127,22 @@ header h2 { margin: 0; flex: 1; font-size: 15px; font-weight: 600; }
 .comment textarea { min-height: 34px; padding: 6px 8px; font-size: 13px; }
 .comment button { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--fg); }
 .comment button:hover { background: var(--bg-hover); }
+
+.save-status { padding: 6px 14px; font-size: 12.5px; color: var(--danger); border-top: 1px solid var(--line); }
+.save-status:empty { display: none; }
+.history { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.history p { margin: 0; color: var(--fg-soft); font-size: 13px; }
+.history .back { align-self: flex-start; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+.history .back:hover { background: var(--bg-hover); }
+.history .problem { color: var(--danger); }
+.saved { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: 8px; }
+.saved .reopen { flex: 1; min-width: 0; padding: 8px 10px; text-align: left; border-radius: 8px; }
+.saved .reopen:hover { background: var(--bg-hover); }
+.saved .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved .when { display: block; font-size: 12px; color: var(--fg-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved .remove { flex: none; padding: 0 10px; font-size: 12px; color: var(--fg-soft); }
+.saved .remove.sure { color: var(--danger); font-weight: 600; }
+.asked { align-self: flex-end; font-size: 11.5px; color: var(--fg-soft); }
 
 details { font-size: 12.5px; color: var(--fg-soft); }
 summary { cursor: pointer; }
@@ -314,8 +330,20 @@ export default {
       if (config.chat !== false) {
         const clear = make("button", "icon", this.t("new_chat"));
         clear.type = "button";
-        clear.addEventListener("click", () => this.$emit("glimpse_clear", {}));
+        clear.addEventListener("click", () => {
+          this.hideHistory();
+          this.$emit("glimpse_clear", {});
+        });
         header.appendChild(clear);
+        if (config.history) {
+          this.historyButton = make("button", "icon", this.t("history"));
+          this.historyButton.type = "button";
+          this.historyButton.addEventListener("click", () => {
+            if (this.historyBox) this.hideHistory();
+            else this.showHistory(null, "");
+          });
+          header.insertBefore(this.historyButton, clear);
+        }
       }
       const close = make("button", "icon", this.t("close"));
       close.type = "button";
@@ -333,6 +361,9 @@ export default {
       this.panel.appendChild(this.log);
       this.connectBox = null;
       this.showEmpty();
+      this.saveStatus = make("div", "save-status");
+      this.saveStatus.setAttribute("role", "status");
+      this.panel.appendChild(this.saveStatus);
 
       const form = make("form");
       this.input = make("textarea");
@@ -384,6 +415,7 @@ export default {
     },
     ask(text) {
       this.follow = true;
+      this.hideHistory();
       this.$emit("glimpse_send", { text });
     },
     buildGrip() {
@@ -545,9 +577,71 @@ export default {
       }
       this.log.appendChild(empty);
     },
+    setSaveStatus(text) {
+      this.saveStatus.textContent = text;
+    },
+    showHistory(saved, problem) {
+      // Titles and pages come from the server as plain text, and go in with textContent only.
+      if (!saved) this.$emit("glimpse_history", {});
+      else if (!this.historyBox) return;  // Closed while it was loading.
+      this.hideHistory();
+      const box = make("div", "history");
+      box.setAttribute("role", "region");
+      box.setAttribute("aria-label", this.t("history"));
+      const back = make("button", "back", this.t("history_back"));
+      back.type = "button";
+      back.addEventListener("click", () => this.hideHistory());
+      box.appendChild(back);
+      if (problem) box.appendChild(make("p", "problem", problem));
+      if (!saved) box.appendChild(make("p", "", this.t("history_loading")));
+      else if (!saved.length && !problem) box.appendChild(make("p", "", this.t("history_empty")));
+      for (const item of saved || []) box.appendChild(this.savedRow(item));
+      this.historyBox = box;
+      this.log.hidden = true;
+      this.log.after(box);
+      this.historyButton.setAttribute("aria-expanded", "true");
+    },
+    savedRow(item) {
+      const row = make("div", "saved");
+      const open = make("button", "reopen");
+      open.type = "button";
+      open.appendChild(make("span", "title", item.title));
+      open.appendChild(make("span", "when", `${this.dateText(item.updated)} · ${item.page}`));
+      open.title = item.title;
+      open.addEventListener("click", () => {
+        open.disabled = true;
+        this.$emit("glimpse_history_open", { id: item.id });
+      });
+      const remove = make("button", "remove", this.t("history_delete"));
+      remove.type = "button";
+      remove.setAttribute("aria-label", this.t("history_delete_this", { title: item.title }));
+      remove.addEventListener("click", () => {
+        if (!remove.classList.contains("sure")) {
+          remove.classList.add("sure");
+          remove.textContent = this.t("history_confirm");
+          remove.removeAttribute("aria-label");
+          return;
+        }
+        remove.disabled = true;
+        this.$emit("glimpse_history_delete", { id: item.id });
+      });
+      row.append(open, remove);
+      return row;
+    },
+    hideHistory() {
+      if (!this.historyBox) return;
+      this.historyBox.remove();
+      this.historyBox = null;
+      this.log.hidden = false;
+      this.historyButton.setAttribute("aria-expanded", "false");
+    },
+    dateText(seconds) {
+      return new Date(seconds * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    },
     clear() {
       this.turnNodes.clear();
       this.setBusy(false);
+      this.setSaveStatus("");
       this.showEmpty();
     },
     setBusy(busy) {
@@ -566,6 +660,8 @@ export default {
         for (const other of this.turnNodes.values()) this.setFollowUps(other, []);
         const root = make("div", "turn");
         root.appendChild(make("div", turn.agent ? "question agent" : "question", turn.question));
+        // An answer from before may hold old numbers, so it says when it was.
+        if (turn.restored && turn.asked_at) root.appendChild(make("div", "asked", this.dateText(turn.asked_at)));
         const answer = make("div", "answer");
         root.appendChild(answer);
         this.log.appendChild(root);

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
@@ -13,6 +14,7 @@ from nicegui.element import Element
 
 from ...config import GlimpseConfig
 from ...engine import Engine, system_prompt_of
+from ...history import MAX_SAVED_TURNS, ConversationKeeper, SavedHistory
 from ...images import Image
 from ...labels import Labels
 from ...page import ElementSnapshot, PageContext
@@ -28,6 +30,20 @@ log = logging.getLogger('glimpse')
 STORAGE_KEY = 'glimpse'
 """Where conversations live in app.storage.tab, by page path."""
 
+
+
+def _user_id(user: Any) -> str:
+    """The id attach(user=...) gives for whoever opened this page, or '' to save nothing."""
+    try:
+        value = user() if callable(user) else user
+    except Exception:
+        log.exception('Glimpse: user= failed, so conversations on this page are not saved')
+        return ''
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        if value is not None:
+            log.warning('Glimpse: user= must return a text or a number, so conversations on this page are not saved.')
+        return ''
+    return str(value).strip()
 
 
 def _entries_of(element: Element, page: PageContext) -> list[str]:
@@ -55,6 +71,8 @@ class GlimpsePanel(Element, component='panel.js'):
         chat: bool = True,
         keep_history: int = 0,
         labels: Any = None,
+        history: SavedHistory | None = None,
+        user: Any = None,
     ) -> None:
         super().__init__()
         if labels is not None:
@@ -74,14 +92,22 @@ class GlimpsePanel(Element, component='panel.js'):
             'paired': agents is not None and agents.paired(client),
             'chat': chat,
             'feedback': config.on_feedback is not None,
+            'history': False,
         }
         self.inspector = inspector
         self.session = ChatSession(engine, config, lambda: capture_page(client, self.session.config), self._send_turn,
                                    run_in_page=self._run_in_page, page_actions=self._view_actions,
-                                   screenshot=self._screenshot, on_change=self._save if keep_history else None)
+                                   screenshot=self._screenshot, on_change=self._save)
         self.keep_history = keep_history
         self._tab: Any = None
+        self.keeper: ConversationKeeper | None = None
+        name = _user_id(user) if history is not None else ''
+        if history is not None and name:
+            self.keeper = ConversationKeeper(history, name, self._save_status)
+            self.props['config']['history'] = True
+            background_tasks.create(history.sweep(), name='glimpse delete expired conversations')
         self._path = _compat.page_url(client)
+        self._tab_key = _compat.page_key(client)
         self.answering = False
         """Whether an answer to a question in this panel is running."""
         if keep_history and chat:
@@ -92,6 +118,9 @@ class GlimpsePanel(Element, component='panel.js'):
         self.on('glimpse_inspect', lambda event: self._inspect(event.args.get('id')))
         self.on('glimpse_reveal', lambda event: self.reveal(event.args.get('turn'), event.args.get('id')))
         self.on('glimpse_undo', self._undo)
+        self.on('glimpse_history', self._show_history)
+        self.on('glimpse_history_open', lambda event: self._open_saved(event.args.get('id')))
+        self.on('glimpse_history_delete', lambda event: self._delete_saved(event.args.get('id')))
         self.on('glimpse_feedback', self._rate)
         self.on('glimpse_approve', lambda event: self.session.resolve_approval(event.args.get('id'),
                                                                               event.args.get('approved')))
@@ -119,19 +148,89 @@ class GlimpsePanel(Element, component='panel.js'):
                         '(NICEGUI_REDIS_URL), where the conversation would be shared and kept for days.')
             return
         self._tab = tab
-        saved = (tab.get(STORAGE_KEY) or {}).get(self._path)
+        saved = (tab.get(STORAGE_KEY) or {}).get(self._tab_key)
+        if not isinstance(saved, dict) or saved.get('user', '') != (self.keeper.user if self.keeper else ''):
+            return  # Someone else signed in in this tab since, and history= tells them apart.
+        if self.keeper is not None:
+            self.keeper.resume(saved.get('saved_as'))
         for turn in self.session.restore(saved):
             self._send_turn(turn)
 
     def _save(self) -> None:
+        if self.keeper is not None:
+            if self.session.turns:
+                redact = self.session.config.redact or str
+                self.keeper.save(self.session.saved(MAX_SAVED_TURNS, for_storage=True), redact(self._path))
+            else:
+                self.keeper.new()
+        self._save_in_tab()
+
+    def _save_in_tab(self) -> None:
         if self._tab is None:
             return
         conversations = dict(self._tab.get(STORAGE_KEY) or {})
         if self.session.turns:
-            conversations[self._path] = self.session.saved(self.keep_history)
+            state = self.session.saved(self.keep_history)
+            if self.keeper is not None:
+                state |= {'saved_as': self.keeper.mark(), 'user': self.keeper.user}
+            conversations[self._tab_key] = state
         else:
-            conversations.pop(self._path, None)
+            conversations.pop(self._tab_key, None)
         self._tab[STORAGE_KEY] = conversations
+
+    def _save_status(self, status: str) -> None:
+        self._save_in_tab()
+        if not self.is_deleted:
+            text = {'failed': 'not_saved', 'deleted': 'no_longer_saved'}.get(status)
+            self.run_method('setSaveStatus', self.labels.get(text) if text else '')
+
+    async def _show_history(self, _: Any = None, *, problem: str = '') -> None:
+        if self.keeper is None:
+            return
+        shown: list[dict[str, Any]] = []
+        try:
+            shown = [{'id': item.id, 'title': item.title, 'page': item.page, 'updated': item.updated}
+                     for item in await self.keeper.list()]
+        except Exception:
+            log.exception('Glimpse could not list the saved conversations')
+            problem = 'history_failed'
+        if not self.is_deleted:
+            self.run_method('showHistory', shown, self.labels.get(problem) if problem else '')
+
+    async def _open_saved(self, conversation_id: Any) -> None:
+        if self.keeper is None:
+            return
+        try:
+            saved = await self.keeper.load(conversation_id)
+        except Exception:
+            log.exception('Glimpse could not open a saved conversation')
+            saved = None
+        if self.is_deleted:
+            return
+        if saved is None:
+            await self._show_history(problem='history_failed')
+            return
+        when = time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(float(saved['updated'])))
+        turns = self.session.open(saved['state'], when)
+        self.keeper.opened(saved)
+        self._set_answering(False)
+        self.run_method('hideHistory')
+        self.run_method('clear')
+        for turn in turns:
+            self._send_turn(turn)
+        self._save_in_tab()
+
+    async def _delete_saved(self, conversation_id: Any) -> None:
+        if self.keeper is None:
+            return
+        problem = ''
+        try:
+            if await self.keeper.delete(conversation_id):
+                self._clear()
+        except Exception:
+            log.exception('Glimpse could not delete a saved conversation')
+            problem = 'history_delete_failed'
+        await self._show_history(problem=problem)
 
     def agent_status(self, connected: bool) -> None:
         """Show in the header whether an agent is paired with this browser."""
@@ -179,8 +278,11 @@ class GlimpsePanel(Element, component='panel.js'):
     def _send_turn(self, turn: Turn) -> None:
         if not self.is_deleted:
             self.run_method('upsert', turn.view())
-        answering = turn.status not in FINAL_STATUSES
-        if not turn.agent and answering != self.answering:
+        if not turn.agent:
+            self._set_answering(turn.status not in FINAL_STATUSES)
+
+    def _set_answering(self, answering: bool) -> None:
+        if answering != self.answering:
             from .ask_button import update_ask_buttons
 
             self.answering = answering
@@ -188,6 +290,7 @@ class GlimpsePanel(Element, component='panel.js'):
 
     def _clear(self) -> None:
         self.session.reset()
+        self._set_answering(False)
         self.run_method('clear')
 
     def _inspect(self, turn_id: Any) -> None:

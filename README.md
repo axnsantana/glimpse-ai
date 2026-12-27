@@ -104,6 +104,7 @@ Each one is a small runnable app, and each one runs in the test suite as it ship
 | 16 | [Decision room](https://github.com/axnsantana/glimpse-ai/blob/main/examples/16_decision_room.py) | A team of Google ADK agents reads a map, charts and tables, recommends a decision, and applies it once the user approves |
 | 17 | [LangGraph](https://github.com/axnsantana/glimpse-ai/blob/main/examples/17_langgraph.py) | Your own LangGraph agent, and a team of them, on a page they can read and change |
 | 18 | [Incident map](https://github.com/axnsantana/glimpse-ai/blob/main/examples/18_incident_map.py) | The assistant finds the answer in a table and zooms the map to it, with one call to `attach()` |
+| 19 | [Saved conversations](https://github.com/axnsantana/glimpse-ai/blob/main/examples/19_saved_conversations.py) | Users reopen and continue past conversations after a restart, from a folder or a bucket |
 
 ## What makes it different
 
@@ -122,7 +123,7 @@ Passing data to a chat function by hand works until users start filtering. Then 
 | **Suggests what to ask next** | Up to 3 follow-up questions as buttons under each answer, written in the same answer at no extra request. `follow_ups=False` turns them off. The user can also drag the panel wider, and the browser remembers it |
 | **Answers you can use** | A copy button under each answer, which pastes tables into a spreadsheet as cells. Optional: `on_feedback=` adds thumbs up and down with a comment, and hands them to your function |
 | **Fits your app** | `glimpse.ask_button(chart, 'Explain this chart')` puts a question next to any element, and `labels=` puts the panel in your words or your language |
-| **Remembers when you allow it** | Optional: `keep_history=True` keeps the conversation when the user reloads the page in the same browser tab |
+| **Remembers when you allow it** | Optional: `keep_history=True` keeps the conversation when the user reloads the page in the same browser tab. `history='gs://my-bucket/glimpse'` saves conversations in a folder or a bucket, so that users can reopen them later. See [saved conversations](https://github.com/axnsantana/glimpse-ai/blob/main/docs/history.md) |
 | **Small** | NiceGUI is the only required dependency |
 
 ![The panel beside a host app with its own drawers and hostile CSS](https://raw.githubusercontent.com/axnsantana/glimpse-ai/main/docs/images/existing-layout.png)

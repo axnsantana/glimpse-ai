@@ -41,7 +41,7 @@ from .followups import DEFAULT_FOLLOW_UPS, FOLLOW_UPS_EVENT, clean_follow_ups, s
 from .images import Image, ImageError
 from .labels import ENGLISH, Labels
 from .page import ElementSnapshot, PageContext
-from .sanitize import render_safe
+from .sanitize import check_blocks, render_safe
 from .telemetry import SessionTelemetry, TurnTrace
 from .tools import READ_TOOL_NAMES, Tool, ToolInputError, look_at_tool
 
@@ -114,6 +114,8 @@ class Turn:
     agent: bool = False
     """An outside agent's work through glimpse[mcp], not a question typed in the panel. Its text lists what the
     agent did, written by Glimpse, never by the agent."""
+    asked_at: float = 0.0
+    """When the user asked. A restored answer shows it, as its numbers may be old."""
     restored: bool = False
     """Shown again after a page reload. The page it read is gone, so its sources only name what it used."""
     restored_sources: list[dict[str, Any]] = field(default_factory=list)
@@ -165,6 +167,7 @@ class Turn:
             'approval': self.approval and self._shown_approval(self.approval),
             'agent': self.agent,
             'restored': self.restored,
+            'asked_at': self.asked_at,
             'follow_ups': self.follow_ups if self.status == 'done' else [],
             'rateable': self.rateable,
             'feedback': {'rating': self.feedback.rating if self.feedback else '',
@@ -311,7 +314,7 @@ class ChatSession:
         question = question.strip()
         if not question or self.running:
             return None
-        turn = Turn(id=self._next_id(), question=question, about=about, labels=self.config.labels)
+        turn = Turn(id=self._next_id(), question=question, about=about, asked_at=time.time(), labels=self.config.labels)
         self.turns.append(turn)
         limit = self._limit_reached()
         if limit:
@@ -346,12 +349,16 @@ class ChatSession:
             except Exception:
                 log.exception('Glimpse could not save the conversation')
 
-    def saved(self, max_turns: int | None = None) -> dict[str, Any]:
+    def saved(self, max_turns: int | None = None, *, for_storage: bool = False) -> dict[str, Any]:
         """The finished conversation as plain JSON values, to show again after a page reload (#15).
 
         Holds what the panel showed and the history as text, never the page snapshot, images or Undo functions.
         Session totals are kept too, so a reload does not reset max_session_tokens or max_session_cost.
+
+        :param for_storage: for a copy that leaves memory. The question and the texts beside the answer go through
+            redact=, as the model's own words and the history already did, and the session totals stay out
         """
+        redact = self.config.redact if for_storage and self.config.redact else lambda text: text
         turns = [turn for turn in self.turns if turn.status in FINAL_STATUSES]
         history = self.history
         if max_turns is not None:
@@ -361,16 +368,37 @@ class ChatSession:
         for turn in turns:
             view = turn.view()
             shown.append({
-                'id': turn.id, 'question': turn.question, 'status': turn.status, 'blocks': view['blocks'],
+                'id': turn.id, 'question': redact(turn.question), 'status': turn.status, 'at': turn.asked_at,
+                'blocks': view['blocks'],
                 'notices': view['notices'], 'error': turn.error, 'agent': turn.agent,
-                'sources': [{'id': source['id'], 'label': source['label'], 'kind': source['kind']}
+                'sources': [{'id': source['id'], 'label': redact(source['label']), 'kind': source['kind']}
                             for source in view['sources']],
-                'actions': [{**action, 'undoable': False} for action in view['actions']],
+                'actions': [{**action, 'label': redact(action['label']), 'undoable': False,
+                             'arguments': [[name, redact(value)] for name, value in action['arguments']]}
+                            for action in view['actions']],
                 'follow_ups': view['follow_ups'],
             })
-        return {'version': SAVED_STATE_VERSION, 'turns': shown,
-                'history': [[message.role, message.content] for message in history],
-                'total_tokens': self.total_tokens, 'total_cost': self.total_cost}
+        state = {'version': SAVED_STATE_VERSION, 'turns': shown,
+                 'history': [[message.role, message.content] for message in history]}
+        if not for_storage:
+            state |= {'total_tokens': self.total_tokens, 'total_cost': self.total_cost}
+        return state
+
+    def open(self, state: Any, saved_at: str) -> list[Turn]:
+        """Show a saved conversation in place of this one, and go on from it. Returns the turns to show.
+
+        :param saved_at: when it was last saved, for the model: its earlier answers describe the page as it was then
+        """
+        self.cancel()
+        self.turns = []
+        self.history = []
+        turns = self.restore(state)
+        if self.history and self.history[-1].role == 'assistant':
+            last = self.history[-1]
+            note = (f'[The conversation up to here is from {saved_at}. Its answers describe the page as it was then, so '
+                    'take current values from the page state.]')
+            self.history[-1] = Message('assistant', f'{last.content}\n{note}')
+        return turns
 
     def restore(self, state: Any) -> list[Turn]:
         """Take back a conversation from saved(). Anything malformed is skipped. Returns the turns to show."""
@@ -380,8 +408,11 @@ class ChatSession:
         for item in state.get('turns') or []:
             try:
                 turn = Turn(id=int(item['id']), question=str(item['question']), status=str(item['status']),
-                            progress='', blocks=list(item['blocks']), notices=[str(n) for n in item['notices']],
-                            error=str(item['error']), agent=bool(item['agent']), restored=True, labels=self.config.labels,
+                            progress='', blocks=check_blocks(item['blocks'], self.config.allowed_link_hosts),
+                            notices=[str(n) for n in item['notices']],
+                            error=str(item['error']), agent=bool(item['agent']), restored=True,
+                            asked_at=float(item.get('at') or 0),
+                            labels=self.config.labels,
                             restored_sources=[{'id': str(s['id']), 'label': str(s['label']), 'kind': str(s['kind']),
                                                'dom': '', 'reveal': False} for s in item['sources']])
                 turn.restored_actions = [
@@ -435,9 +466,11 @@ class ChatSession:
                 turn.status, turn.error = 'error', 'The assistant could not answer. The details are in the server log.'
                 error_type = type(error).__qualname__
             turn.progress = ''
-            self._render(turn, force=True)
-            self._remember(turn)
-            self._changed()
+            # After "New chat" or another conversation was opened, this answer belongs to neither.
+            if any(shown is turn for shown in self.turns):
+                self._render(turn, force=True)
+                self._remember(turn)
+                self._changed()
             if trace is not None:
                 trace.error_type = error_type
                 trace.finish(turn)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import logging
+import os
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
@@ -17,6 +18,7 @@ from ...engines import resolve_engine
 from ...events import Usage
 from ...feedback import Feedback
 from ...followups import DEFAULT_FOLLOW_UPS
+from ...history import FileHistory, HistoryStore, SavedHistory
 from ...labels import Labels
 from ...page import PageContext
 from ...serialize import Serializer, text_serializer
@@ -56,6 +58,9 @@ def attach(
     probe_timeout: float = 1.0,
     request_timeout: float = 300.0,
     keep_history: bool | int = False,
+    history: str | os.PathLike[str] | HistoryStore | None = None,
+    user: str | Callable[[], str | int | None] | None = None,
+    keep_days: float | None = None,
     telemetry: Any = None,
     title: str = 'Assistant',
     labels: Mapping[str, str] | Callable[[], Mapping[str, str]] | None = None,
@@ -124,6 +129,12 @@ def attach(
         browser tab. True keeps the last 20 questions, or pass a number. Kept in server memory for that tab only
         (app.storage.tab), and never when NiceGUI keeps tab storage in Redis. Sources from before a reload are
         shown but no longer open
+    :param history: save conversations, so that users can reopen them after a restart and from any device. A folder,
+        a bucket such as "gs://my-bucket/glimpse" (needs pip install "glimpse-ai[gcs]"), a glimpse.FileHistory, or
+        your own store. Adds a History button to the panel. Off by default, as answers hold page data. Needs user=
+    :param user: with history=, a function returning the id of the signed-in user, read when the page is built, such
+        as lambda: app.storage.user.get("username"). None or "" saves nothing. Users see only their own conversations
+    :param keep_days: delete saved conversations this many days after their last answer. Default: keep them
     :param telemetry: True traces each question with OpenTelemetry, recording no page text, prompts or answers.
         Pass glimpse.Telemetry(content="redacted") to record what the model saw. Default: GLIMPSE_TELEMETRY.
         Needs pip install "glimpse-ai[otel]", and a TracerProvider that your app configures
@@ -218,13 +229,14 @@ def attach(
         kept = keep_history
     else:
         raise ValueError(f'keep_history must be True, False or a number of questions, got {keep_history!r}.')
+    saved_history = _saved_history(history, user, keep_days, chat)
     if labels is not None and not callable(labels):
         Labels(labels)  # Raises here, not on a user's visit, when a name is unknown.
     options = {'title': title, 'labels': labels, 'suggestions': tuple(suggestions),
                'width': width, 'resizable': resizable, 'push': push,
                'open': open,
                'inspector': inspector, 'agents': agents, 'chat': chat,
-               'keep_history': kept}
+               'keep_history': kept, 'history': saved_history, 'user': user}
 
     def add_panel(client: Client) -> GlimpsePanel:
         with client.layout:
@@ -245,6 +257,26 @@ def attach(
 
     app.on_connect(on_connect)
     return None
+
+
+def _saved_history(history: Any, user: Any, keep_days: float | None, chat: bool) -> SavedHistory | None:
+    if history is None:
+        if user is not None or keep_days is not None:
+            raise ValueError('user= and keep_days= only work with history=, which says where to save conversations.')
+        return None
+    if user is None:
+        raise ValueError('history= needs user=, a function returning the id of the signed-in user, so that nobody sees '
+                         "another user's conversations. For an app with one user, pass a fixed text such as user='me'.")
+    if not chat:
+        raise ValueError('history= saves conversations with the assistant, and engine=None has none.')
+    if keep_days is not None and keep_days <= 0:
+        raise ValueError(f'keep_days must be more than 0, got {keep_days!r}.')
+    store = FileHistory(history) if isinstance(history, (str, os.PathLike)) else history
+    missing = [name for name in ('list', 'load', 'save', 'delete', *(['delete_older'] if keep_days else []))
+               if not callable(getattr(store, name, None))]
+    if missing:
+        raise TypeError(f'history= has no {", ".join(missing)}. See glimpse.HistoryStore.')
+    return SavedHistory(store, keep_days)
 
 
 def _remove_existing(client: Client) -> None:

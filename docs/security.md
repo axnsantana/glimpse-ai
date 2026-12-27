@@ -55,6 +55,10 @@ Language models cannot reliably separate instructions from data. A table cell th
 
 `on_feedback=` hands your function the question, the answer and the user's comment. The question and the comment go through `redact=` first. The answer is what the model wrote, which saw only redacted text. Glimpse stores none of it. With `telemetry=` on, the rating is also recorded there, and the comment only with `content="redacted"` or `"full"`. Where you save it is up to you, and it may contain page data.
 
+## Saved conversations
+
+Off unless you pass `history=`. Then questions and answers, which hold page data, are written to the folder or bucket you name, after `redact=`. Each user reaches only the folder of the id that `user=` gives, and the browser can only name a conversation inside it. So `user=` must come from your login, never from something the user can edit. What is read back is checked again before it is shown. See [history.md](history.md) for what is saved, how to delete it and the permissions a bucket needs.
+
 ## Page actions
 
 Without `actions=` or `view_actions=`, the assistant cannot change anything, and everything above holds as it is. With actions, a hijacked model could try to call them, so Glimpse puts these limits in front of every call. The design is in [#22](https://github.com/axnsantana/glimpse-ai/issues/22), and [actions.md](actions.md) has the API.

@@ -7,6 +7,7 @@ Glimpse adds an assistant in a side panel to a NiceGUI app. It answers questions
 ```bash
 pip install "glimpse-ai[anthropic]"    # or [vertex] for Vertex AI, [gemini], [openai] for OpenAI and local models, [adk], [litellm] for ADK on OpenAI-compatible APIs, [langgraph]
 pip install "glimpse-ai[otel]"         # optional: OpenTelemetry traces and metrics
+pip install "glimpse-ai[gcs]"          # optional: saved conversations in Google Cloud Storage
 pip install "glimpse-ai[mcp]"          # optional: let agents such as Claude Code use your pages
 ```
 
@@ -66,6 +67,7 @@ Under each answer, open **What the assistant saw**. It shows exactly what was se
 | `suggestions=` | Starter questions shown in an empty conversation |
 | `follow_ups=` | Up to 3 questions the user might ask next, shown as buttons under the latest answer. On by default. Pass a number for more or fewer, or `False` for none |
 | `keep_history=True` | Keep the conversation when the user reloads the page in the same browser tab, up to 20 questions or the number you pass. It stays in server memory for that tab |
+| `history=`, `user=`, `keep_days=` | Save conversations in a folder or a bucket, so that users can reopen them later from any device ([history.md](history.md)) |
 | `on_feedback=` | Adds thumbs up and down under each answer, with an optional comment. Your function gets a `glimpse.Feedback` ([below](#collect-feedback)) |
 | `on_usage=`, `pricing=`, `max_session_tokens=`, `max_session_cost=` | Track and limit spending |
 | `system_prompt=` | Replaces the built-in system prompt exactly. Add `glimpse.follow_up_rules()` to yours to keep follow-up questions |

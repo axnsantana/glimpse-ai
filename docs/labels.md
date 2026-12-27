@@ -50,7 +50,7 @@ Buttons, hints and headings.
 | `follow_ups` | Suggested follow-up questions |
 | `sources` | Sources: |
 | `show_source` | Show {source} on the page |
-| `old_source` | From before the page was reloaded |
+| `old_source` | From an earlier version of the page |
 | `copy` | Copy answer |
 | `copied` | Copied |
 | `copy_failed` | Could not copy |
@@ -73,6 +73,13 @@ Buttons, hints and headings.
 | `approve_title` | Allow the assistant to: {action}? |
 | `approve` | Allow |
 | `decline` | Don't allow |
+| `history` | History |
+| `history_empty` | No saved conversations yet. |
+| `history_loading` | Loading… |
+| `history_back` | Back |
+| `history_delete` | Delete |
+| `history_delete_this` | Delete: {title} |
+| `history_confirm` | Delete for good? |
 | `inspector` | What the assistant saw |
 | `inspector_empty` | The page was not captured for this answer. |
 | `inspector_tokens` | {tokens} of {budget} budget tokens, estimated. |
@@ -118,6 +125,10 @@ What the assistant says about its own work. Names that start with `setup_` are e
 | `cut_off` | This answer was cut off because it reached the output limit. |
 | `filtered` | The model provider filtered this answer. |
 | `invalid_tool_call` | The model sent an invalid tool call. |
+| `history_failed` | Your conversations could not be loaded. |
+| `history_delete_failed` | The conversation could not be deleted. |
+| `not_saved` | This conversation could not be saved. |
+| `no_longer_saved` | This conversation was deleted, so it is no longer saved. |
 | `error` | The assistant could not answer. |
 | `error_details` | The assistant could not answer. The details are in the server log. |
 | `error_agent` | The agent could not answer. The details are in the server log. |

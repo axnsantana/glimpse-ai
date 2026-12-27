@@ -9,6 +9,9 @@
 - **Prompt caching with Claude.** The direct and council engines now ask Claude to keep the instructions and tools for 5 minutes, so tool rounds and later questions read them at a lower price. `DirectEngine(prompt_cache="conversation")` adds the page and the conversation, and `None` turns it off. `pricing=` takes `cache_read` and `cache_write`, and `Usage` reports both. See [docs/models.md](docs/models.md#prompt-caching).
 - **The panel in your language.** `attach(labels={...})` replaces any of the panel's own texts, and takes a function to choose by user. See [docs/labels.md](docs/labels.md).
 - **"Ask about this" buttons.** `glimpse.ask_button(element, 'Explain this chart')` adds a small button that opens the panel and asks about that element, also when the page has several like it. A custom engine finds the element's id in `page.about`.
+- **Saved conversations.** `attach(history='gs://my-bucket/glimpse', user=...)` adds a History button, so that users can reopen, continue and delete past conversations after a restart and from any device. It takes a folder, a Google Cloud Storage path (`pip install "glimpse-ai[gcs]"`) or your own store, and `keep_days=` deletes old ones. Off by default. See [docs/history.md](docs/history.md).
+- **Fixed: the page's query string reached the model.** Glimpse sends the path of the page and leaves out the query, which can hold tokens. With NiceGUI's current router it was sent for pages at a fixed address, such as `/?token=...`. It no longer is.
+- **Fixed: an answer stopped by "New chat" could come back.** Its text joined the history of the new conversation.
 
 ## 0.8.2 (2026-12-23)
 

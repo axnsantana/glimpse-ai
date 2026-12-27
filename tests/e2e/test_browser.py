@@ -918,6 +918,49 @@ def test_an_answer_can_be_copied_and_rated(page, serve, secure):
     assert not page.errors
 
 
+def test_a_saved_conversation_reopens_on_a_new_server(page, serve, tmp_path, monkeypatch):
+    monkeypatch.setenv('GLIMPSE_HISTORY', str(tmp_path))
+    first = serve('19')
+    page.goto(f'{first}/?user=ana')
+    open_panel(page)
+    assert '210' in ask(page, 'Which city has the most units?')
+    panel = page.locator('[data-glimpse=panel]')
+    panel.locator('header').get_by_text('New chat').click()
+    panel.locator('.empty').wait_for()
+    ask(page, 'What is the average of units?')
+
+    page.goto(f'{serve("19")}/?user=ana')  # Another process: only the files are the same.
+    open_panel(page)
+    history = panel.locator('header').get_by_text('History')
+    history.click()
+    panel.locator('.saved').nth(1).wait_for()
+    assert panel.locator('.saved .title').all_inner_texts() == ['What is the average of units?', 'Which city has the most units?']
+    page.screenshot(path=SHOTS / 'history.png')
+    panel.locator('.reopen').nth(1).click()
+    panel.locator('.answer').wait_for()
+    assert not panel.locator('.history').count() and panel.locator('.asked').is_visible()
+    assert '210' in panel.locator('.answer').inner_text()
+    assert panel.locator('.source').first.is_disabled()
+    ask(page, 'What is the total of units?')
+    assert panel.locator('.asked').count() == 1, 'only the older answer is dated'
+
+    history.click()
+    panel.locator('.saved').nth(1).wait_for()
+    assert panel.locator('.saved').count() == 2
+    panel.locator('.saved .remove').first.click()  # The one on screen, as it changed last.
+    assert panel.locator('.saved').count() == 2, 'the first press only asks'
+    panel.locator('.remove.sure').click()
+    page.wait_for_function("() => document.querySelector('[data-glimpse=panel]').shadowRoot.querySelectorAll('.saved').length === 1")
+    panel.get_by_text('Back').click()
+    assert panel.locator('.turn').count() == 0 and panel.locator('.empty').is_visible()
+
+    page.goto(f'{first}/?user=ben')
+    open_panel(page)
+    history.click()
+    panel.get_by_text('No saved conversations yet.').wait_for()
+    assert not page.errors
+
+
 def test_no_english_is_left_when_every_label_is_replaced(page, serve):
     """Labels are swapped for «», so any letter still in the panel is a text that labels= cannot reach."""
     page.goto(serve('tests/e2e/labels_app.py'))
@@ -929,7 +972,8 @@ def test_no_english_is_left_when_every_label_is_replaced(page, serve):
         const walk = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
         while (walk.nextNode()) {
             const node = walk.currentNode;
-            if (node.closest ? node.closest('pre') : node.parentElement.closest('pre')) continue;
+            // What was sent stays in English, and the browser writes dates in its own language.
+            if ((node.closest ? node : node.parentElement).closest('pre, .when')) continue;
             const texts = node.nodeType === 3 ? [node.data] : ['title', 'aria-label', 'placeholder'].map((name) => node.getAttribute(name));
             for (const text of texts) if (/[a-z]{2}/i.test(text || '')) found.push(text);
         }
@@ -959,5 +1003,11 @@ def test_no_english_is_left_when_every_label_is_replaced(page, serve):
 
     panel.locator('.follow-up').click()
     panel.locator('.error').wait_for()
+    assert english() == []
+
+    panel.locator('header .icon').first.click()
+    panel.locator('.saved').wait_for()
+    panel.locator('.saved .remove').click()
+    assert panel.locator('.remove.sure').count() == 1
     assert english() == []
     assert not page.errors
