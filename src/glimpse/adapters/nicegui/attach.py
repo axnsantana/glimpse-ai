@@ -121,7 +121,7 @@ def attach(
     :param on_feedback: show thumbs up and down under each answer, and call this with a glimpse.Feedback when the user
         presses one or adds a comment. It can be async. Without it, there are no thumbs
     :param pricing: USD per million tokens, {"input": ..., "output": ...}, to compute cost. Add "cache_read" and
-        "cache_write" for a Claude model's own prompt caching prices
+        "cache_write" for the model's own prompt caching prices
     :param max_session_tokens: stop answering once a session has used this many tokens
     :param max_session_cost: stop answering once a session has cost this much, which needs pricing
     :param allowed_link_hosts: hosts that may appear as clickable links in answers

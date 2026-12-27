@@ -23,8 +23,8 @@ VISIBILITY_POLICIES = ('visible', 'reachable')
 class Pricing:
     """USD per million tokens. Supplied by the developer, because prices change.
 
-    cache_read and cache_write are for prompt caching with Claude. Without them, storing counts as 1.25 times the
-    input price and reading as 0.1 times. Reading costs less than that on some models, so pass their own price.
+    cache_read and cache_write are for prompt caching with Claude and Gemini. Without them, storing counts as 1.25
+    times the input price and reading as 0.1 times. Reading costs less than that on some models, so pass their own price.
     """
 
     input: float = 0.0

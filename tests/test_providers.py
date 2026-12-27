@@ -477,7 +477,7 @@ GEMINI_TOOL_STREAM = [
 GEMINI_TEXT_STREAM = [
     gemini_chunk([{'text': 'The total is '}]),
     gemini_chunk([{'text': '30 [ref:table-1].'}], finish='STOP',
-                 usage={'promptTokenCount': 80, 'candidatesTokenCount': 6}),
+                 usage={'promptTokenCount': 80, 'candidatesTokenCount': 6, 'cachedContentTokenCount': 50}),
 ]
 
 
@@ -492,6 +492,7 @@ async def test_gemini_with_an_api_key_round_trip(provider, monkeypatch):
     assert turn.text == 'The total is 30 [ref:table-1].'
     assert turn.before_tools == ['Checking.']
     assert turn.usage.input_tokens == 140 and turn.usage.output_tokens == 12
+    assert turn.usage.cache_read_tokens == 50, 'what Gemini read from its own cache'
     assert 'models/gemini-flash-latest:streamGenerateContent' in fake.paths[0]
     assert fake.headers[0]['x-goog-api-key'] == 'gemini-key'
 

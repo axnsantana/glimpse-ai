@@ -416,6 +416,8 @@ class _EventMapper:
         self.model = model
         self.input_tokens = 0
         self.output_tokens = 0
+        self.cache_read_tokens = 0
+        self.cache_write_tokens = 0
         self.streamed: set[str] = set()
         """Authors whose current reply already arrived in partial chunks."""
         self.calls: dict[str, tuple[str, Any]] = {}
@@ -438,6 +440,10 @@ class _EventMapper:
             usage = event.usage_metadata
             self.input_tokens += usage.prompt_token_count or 0
             self.output_tokens += (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
+            # Both are part of the prompt tokens. Gemini reads its own cache without being asked. ADK adds the second
+            # one for Claude and LiteLLM models only, outside the type's fields.
+            self.cache_read_tokens += usage.cached_content_token_count or 0
+            self.cache_write_tokens += getattr(usage, 'cache_creation_input_tokens', None) or 0
         parts = event.content.parts if event.content and event.content.parts else []
         text = ''.join(part.text for part in parts if part.text and not part.thought)
         if any(part.thought for part in parts):
@@ -472,7 +478,8 @@ class _EventMapper:
         return text
 
     def usage(self) -> EngineEvent:
-        return usage_event(Usage(input_tokens=self.input_tokens, output_tokens=self.output_tokens, model=self.model))
+        return usage_event(Usage(input_tokens=self.input_tokens, output_tokens=self.output_tokens, model=self.model,
+                                 cache_read_tokens=self.cache_read_tokens, cache_write_tokens=self.cache_write_tokens))
 
 
 def _event_error_message(code: str, message: str) -> str:

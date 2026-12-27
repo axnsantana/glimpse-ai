@@ -88,6 +88,10 @@ On Opus 5.5, storing costs 1.25 times the input price and reading costs 0.05 tim
 
 Only text that has not changed can be read back. The tools list the elements of the page, so a page that gains or loses an element stores them again. Instructions shorter than the model's minimum are not kept, and cost nothing extra. Your own agents, and Gemini and OpenAI models, are not affected by this setting.
 
+### Gemini's own caching
+
+Gemini 2.5 and later [cache by themselves](https://ai.google.dev/gemini-api/docs/caching), with nothing to turn on, when requests start with the same text and are long enough: 2,048 tokens on Gemini 2.5, and 4,096 on the Gemini 3 and 4 models Google lists. The rounds of one question profit most, because each repeats the page and the question. `usage.cache_read_tokens` says how much was read from the cache, with the direct engine and with ADK. It is 0 when Google cached nothing.
+
 ## What Glimpse sends to Gemini
 
 The same system prompt, tools and fenced page state as for Claude. `effort=` does not apply to Gemini, which uses its own default thinking. Gemini's thought signatures go back unchanged within a question's tool rounds, as the API requires.
@@ -104,7 +108,7 @@ glimpse.attach(
 )
 ```
 
-With Claude's [prompt caching](#prompt-caching), `usage.cache_read_tokens` and `usage.cache_write_tokens` say how much of `usage.input_tokens` was read from the cache or stored in it. `pricing=` counts reading as 0.1 times your input price and storing as 1.25 times. Models differ, so for exact costs add your model's own prices, such as `'cache_read': 0.20, 'cache_write': 5.00` for Opus 5.5.
+With [prompt caching](#prompt-caching), `usage.cache_read_tokens` and `usage.cache_write_tokens` say how much of `usage.input_tokens` was read from the cache or stored in it. `pricing=` counts reading as 0.1 times your input price and storing as 1.25 times. Models differ, so for exact costs add your model's own prices, such as `'cache_read': 0.20, 'cache_write': 5.00` for Opus 5.5.
 
 `max_session_tokens` and `max_session_cost` apply per session, and a session is one page load. Use `on_usage` to build an app-wide budget.
 
