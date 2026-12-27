@@ -163,6 +163,10 @@ def link(element: Element, walker: Any) -> ElementSnapshot | None:
     return _snapshot(element, walker, 'link', label=text) if text else None
 
 
+def pad_text(element: Element, walker: Any) -> ElementSnapshot | None:
+    return _snapshot(element, walker, 'text', text=element.source)
+
+
 def markdown(element: Element, walker: Any) -> ElementSnapshot | None:
     text = strip_markdown_comments(str(getattr(element, 'content', '') or ''))
     return _snapshot(element, walker, 'text', text=visible_text_of_html(text) if '<' in text else text) if text else None
@@ -594,6 +598,7 @@ REGISTRY: dict[str, Extractor] = {
     'ValueElement': Extractor(value_input),
     'Markdown': Extractor(markdown),
     'Html': Extractor(html_element),
+    'PadText': Extractor(pad_text),
     'Code': Extractor(code),
     'ChatMessage': Extractor(chat_message),
     'Tree': Extractor(tree),
@@ -615,7 +620,7 @@ REGISTRY: dict[str, Extractor] = {
 SKIPPED = frozenset({
     'Tooltip', 'Timer', 'Keyboard', 'Query', 'Colors', 'DarkMode', 'Fullscreen', 'Icon', 'Spinner', 'Space',
     'Separator', 'Skeleton', 'Notification', 'ContextMenu', 'Teleport', 'Avatar', 'SkipLink', 'PageScroller',
-    'Joystick', 'Upload', 'LinearProgress', 'CircularProgress', 'AskButton',
+    'Joystick', 'Upload', 'LinearProgress', 'CircularProgress', 'AskButton', 'PadChrome',
 })
 
 

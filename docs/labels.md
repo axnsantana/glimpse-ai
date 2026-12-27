@@ -196,6 +196,10 @@ Only for the actions of `view_actions=`. Your own actions show the `label=` you 
 | `action_zoom_map` | Move a map |
 | `action_set_series_visible` | Show or hide a series |
 | `action_open_section` | Open a section |
+| `action_pad_chart` | Add a chart |
+| `action_pad_table` | Add a table |
+| `action_pad_text` | Add a text |
+| `action_pad_remove` | Remove an item |
 | `action_set_control` | Set {control} |
 | `action_set_control_details` | This changes a control on the page, as if you had done it yourself. |
 
@@ -221,5 +225,30 @@ Shown under an answer and on the approval card.
 | `argument_zoom` | zoom |
 | `argument_series` | series |
 | `argument_visible` | visible |
+| `argument_title` | title |
+| `argument_item_id` | item |
 | `yes` | yes |
 | `no` | no |
+
+## The scratch pad
+
+The area of `scratch_pad=`, on the page itself.
+
+| Name | English |
+|---|---|
+| `pad_empty` | Ask the assistant for a chart, a table or a summary, and it appears here. |
+| `pad_title` | Made by the assistant |
+| `pad_clear` | Clear |
+| `pad_remove` | Remove: {title} |
+| `pad_made` | By the assistant, from {source}. {time} |
+| `pad_written` | Written by the assistant. {time} |
+| `pad_limited` | Showing {count} of {total}. |
+| `pad_no_value` | (empty) |
+| `pad_rows` | Rows |
+| `pad_sum` | {column} (sum) |
+| `pad_mean` | {column} (average) |
+| `pad_median` | {column} (median) |
+| `pad_min` | {column} (lowest) |
+| `pad_max` | {column} (highest) |
+| `pad_count` | {column} (count) |
+| `pad_distinct` | {column} (different values) |

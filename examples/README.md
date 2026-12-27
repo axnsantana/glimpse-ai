@@ -30,6 +30,7 @@ No API key is needed. Without one, the panel runs in offline demo mode and says 
 | [17_langgraph.py](17_langgraph.py) | Your own LangGraph agent at `/`, and a team at `/team`, with a page action | Ask "Set the Americas target to 580.", press Allow, then Undo |
 | [18_incident_map.py](18_incident_map.py) | The assistant finds the region with the most incidents in a table and zooms the map to it, with `view_actions=True` and no action of its own | Ask "Which region has the most incidents? Show it on the map.", then Undo |
 | [19_saved_conversations.py](19_saved_conversations.py) | Past conversations, saved for each user in a folder or a bucket | Ask a question, restart the server, then press "History" and continue |
+| [20_scratch_pad.py](20_scratch_pad.py) | The assistant builds charts, tables and reports in an area of the page, with values computed from the page | Ask "Plot sales by month", then "Make it a line chart, one line per region" |
 
 ## Why this is useful
 

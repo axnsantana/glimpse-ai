@@ -1011,3 +1011,50 @@ def test_no_english_is_left_when_every_label_is_replaced(page, serve):
     assert panel.locator('.remove.sure').count() == 1
     assert english() == []
     assert not page.errors
+
+
+def test_the_scratch_pad_draws_changes_and_undoes(page, serve):
+    page.goto(serve('20'))
+    panel = page.locator('[data-glimpse=panel]')
+    ask(page, 'Plot sales by month')
+    chart = page.locator('.nicegui-echart')
+    chart.locator('canvas').first.wait_for()  # On another tab, which opened by itself.
+    options = """(element) => { const o = getElement(element).chart.getOption(); return o.series.map((s) => [s.type, s.name]) }"""
+    assert chart.evaluate(options) == [['bar', 'Amount (sum)']]
+    caption = page.get_by_text('By the assistant, from')
+    assert 'from Orders.' in caption.inner_text() and '2026' in caption.inner_text()
+    ask(page, 'Make it a line chart, one line per region')
+    page.wait_for_function("() => document.querySelectorAll('.nicegui-echart canvas').length === 1")
+    assert [kind for kind, _ in chart.evaluate(options)] == ['line'] * 3
+    ask(page, 'Show the top 5 customers')
+    page.get_by_text('Showing 5 of 8.').wait_for()
+    page.wait_for_timeout(1200)  # The charts finish their animation.
+    page.screenshot(path=SHOTS / 'scratch-pad.png')
+
+    panel.locator('.undo:enabled').nth(1).click()
+    page.wait_for_function("""() => { const e = document.querySelector('.nicegui-echart');
+        const c = e && getElement(e)?.chart; return c && c.getOption().series[0].type === 'bar'; }""")
+    page.get_by_role('button', name='Remove: Sales by month').click()
+    chart.wait_for(state='detached')
+    page.get_by_role('button', name='Clear').click()
+    page.get_by_text('Ask the assistant for a chart').wait_for()
+    assert not page.errors
+
+
+def test_nothing_on_the_scratch_pad_runs(page, serve):
+    asked = []
+    page.on('request', lambda request: asked.append(request.url))
+    page.goto(serve('tests/e2e/scratch_pad_app.py'))
+    ask(page, 'Go')
+    pad = page.locator('.pad')
+    pad.get_by_text('Heading').wait_for()
+    pad.locator('canvas').nth(2).wait_for()
+    for index in range(3):  # Tooltips too.
+        box = pad.locator('canvas').nth(index)
+        box.scroll_into_view_if_needed()
+        box.hover()
+        page.wait_for_timeout(150)
+    assert page.evaluate('() => window.hacked') is None
+    assert pad.locator('img, script, iframe, a').count() == 0
+    assert not [url for url in asked if 'evil' in url or url.endswith('/x')]
+    assert not page.errors

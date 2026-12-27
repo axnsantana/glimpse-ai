@@ -6,7 +6,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any
 
-from .actions import BUILTIN_VIEW_ACTIONS, Action, ActionRecord
+from .actions import BUILTIN_VIEW_ACTIONS, SCRATCH_PAD_ACTIONS, Action, ActionRecord
 from .events import Usage
 from .feedback import Feedback
 from .labels import ENGLISH, Labels
@@ -106,12 +106,12 @@ class GlimpseConfig:
             unknown = sorted(set(self.view_actions) - set(BUILTIN_VIEW_ACTIONS))
             if unknown:
                 raise ValueError(f'Unknown view actions: {", ".join(unknown)}. Choose from {", ".join(BUILTIN_VIEW_ACTIONS)}.')
-        reserved = set(READ_TOOL_NAMES) | (set(BUILTIN_VIEW_ACTIONS) if self.view_actions else set())
+        reserved = set(READ_TOOL_NAMES) | set(SCRATCH_PAD_ACTIONS) | (set(BUILTIN_VIEW_ACTIONS) if self.view_actions else set())
         if self.mcp is not None:
             reserved |= {'get_page', 'undo_last_action', 'look_at'}
         clashes = sorted({name for name in names if names.count(name) > 1 or name in reserved})
         if clashes:
-            raise ValueError(f'Action names must be unique and differ from the read tools and the view actions: '
+            raise ValueError(f'Action names must be unique and differ from the built-in tools and actions: '
                              f'{", ".join(clashes)}.')
         from .images import MAX_SCREENSHOT_SIZE, MIN_SCREENSHOT_SIZE, SCREENSHOT_MODES
 

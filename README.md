@@ -105,6 +105,7 @@ Each one is a small runnable app, and each one runs in the test suite as it ship
 | 17 | [LangGraph](https://github.com/axnsantana/glimpse-ai/blob/main/examples/17_langgraph.py) | Your own LangGraph agent, and a team of them, on a page they can read and change |
 | 18 | [Incident map](https://github.com/axnsantana/glimpse-ai/blob/main/examples/18_incident_map.py) | The assistant finds the answer in a table and zooms the map to it, with one call to `attach()` |
 | 19 | [Saved conversations](https://github.com/axnsantana/glimpse-ai/blob/main/examples/19_saved_conversations.py) | Users reopen and continue past conversations after a restart, from a folder or a bucket |
+| 20 | [Scratch pad](https://github.com/axnsantana/glimpse-ai/blob/main/examples/20_scratch_pad.py) | The assistant builds charts, tables and reports in an area of the page |
 
 ## What makes it different
 
@@ -118,6 +119,7 @@ Passing data to a chat function by hand works until users start filtering. Then 
 | **Safe by default** | Passwords withheld, hidden text ignored, images and external links in answers disabled, sessions isolated. See [what is sent to the model](https://github.com/axnsantana/glimpse-ai/blob/main/docs/security.md#what-is-sent-to-the-model-provider) and how to withhold more |
 | **Your model** | Claude and Gemini, on their APIs or on Vertex AI, OpenAI, local models, a council of models that checks its answers, a Google ADK or LangGraph agent, or your own. No cloud service of ours, and no agent framework required |
 | **Acts when you allow it** | Optional: `view_actions=True` lets it filter, sort, set the page's controls, zoom charts, move maps and open tabs, with Undo. Mark your own functions with `@glimpse.action`, and anything beyond a change to the view waits for the user to approve it. See [page actions](https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md) |
+| **Builds charts when you allow it** | Optional: `scratch_pad=area` gives it an area of your page for charts, tables and reports. The values are computed from the page, not by the model. See [the scratch pad](https://github.com/axnsantana/glimpse-ai/blob/main/docs/scratch-pad.md) |
 | **Looks when you allow it** | Optional: `screenshots="unreadable"` lets it look at an image of a map, a 3D scene or another widget it cannot read as data, when a question needs it. See [screenshots](https://github.com/axnsantana/glimpse-ai/blob/main/docs/screenshots.md) |
 | **Open to your agents** | Optional: `mcp=True` lets Claude Code, Claude Desktop or Cursor use a page the user paired from the panel, with the same tools, approval cards and Undo. See [agents through MCP](https://github.com/axnsantana/glimpse-ai/blob/main/docs/mcp.md) |
 | **Suggests what to ask next** | Up to 3 follow-up questions as buttons under each answer, written in the same answer at no extra request. `follow_ups=False` turns them off. The user can also drag the panel wider, and the browser remembers it |

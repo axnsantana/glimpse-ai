@@ -75,13 +75,14 @@ __all__ = [
     'follow_up_rules',
     'json_serializer',
     'register_extractor',
+    'scratch_pad',
     'text_serializer',
 ]
 
 
 if TYPE_CHECKING:
     # Editors see the real signatures. At runtime NiceGUI loads on first use, so the core stays framework-neutral.
-    from .adapters.nicegui import ask_button, attach, register_extractor
+    from .adapters.nicegui import ask_button, attach, register_extractor, scratch_pad
     from .engines._langchain import LangGraphPage as LangGraphPage
 else:
 
@@ -108,6 +109,12 @@ else:
         from .adapters.nicegui import ask_button as nicegui_ask_button
 
         return nicegui_ask_button(element, question)
+
+    def scratch_pad(element: Any) -> Any:
+        """Mark an empty element as the area where the assistant puts charts, tables and text."""
+        from .adapters.nicegui import scratch_pad as nicegui_scratch_pad
+
+        return nicegui_scratch_pad(element)
 
     def register_extractor(element_class: Any, function: Callable[..., Any], *, descend: bool = False) -> None:
         """Teach Glimpse to read a widget it does not know."""

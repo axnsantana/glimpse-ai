@@ -10,6 +10,7 @@ from typing import Any
 
 from nicegui import app, ui
 from nicegui.client import Client
+from nicegui.element import Element
 
 from ...actions import Action, ActionRecord
 from ...builder import check_budget, resolve_budget
@@ -26,6 +27,7 @@ from ...telemetry import resolve_telemetry
 from ...tokens import estimate_tokens
 from . import _compat
 from .panel import GlimpsePanel
+from .scratch_pad import scratch_pad as mark_scratch_pad
 
 log = logging.getLogger('glimpse')
 
@@ -77,6 +79,7 @@ def attach(
     max_actions_per_answer: int = 5,
     approval_timeout: float = 300.0,
     on_action: Callable[[ActionRecord], Any] | None = None,
+    scratch_pad: Any = None,
     screenshots: bool | str = False,
     max_screenshots: int = 2,
     screenshot_size: int = 1024,
@@ -163,6 +166,9 @@ def attach(
     :param max_actions_per_answer: the most actions one answer may call
     :param approval_timeout: seconds an approval card waits for the user. No answer counts as no
     :param on_action: called with an ActionRecord after each action the assistant calls, for an audit log
+    :param scratch_pad: an empty element, such as a card, where the assistant puts charts, tables and text when the
+        user asks for one. The values are computed from the page, not by the model. For an attach() at module level,
+        mark the area on each page with glimpse.scratch_pad(element) instead. See docs/scratch-pad.md
     :param screenshots: let the assistant look at an image of an element when its data cannot be read as text.
         Off by default. "unreadable" (or True) covers maps, 3D scenes, pictures and other widgets with no readable
         data. "all" also covers charts it can read. Images go to the same provider as the text. See
@@ -211,8 +217,8 @@ def attach(
     )
     resolved = resolve_engine(engine if chat else 'offline', model=model, system_prompt=system_prompt, project=project,
                               location=location)
-    if (actions or view_actions) and type(resolved).__name__ == 'CouncilEngine':
-        log.warning('Glimpse: the council engine only reads in this version, so the actions passed to attach() '
+    if (actions or view_actions or scratch_pad is not None) and type(resolved).__name__ == 'CouncilEngine':
+        log.warning('Glimpse: the council engine only reads in this version, so the actions and the scratch pad '
                     'are not offered to it.')
     config = resolve_budget(config, resolved)
     overhead = getattr(resolved, 'overhead_text', None)
@@ -242,6 +248,11 @@ def attach(
         with client.layout:
             return GlimpsePanel(client, resolved, config, **options)
 
+    if scratch_pad is not None:
+        if not isinstance(scratch_pad, Element):
+            raise TypeError('scratch_pad= takes an element of this page, such as a ui.card(). At module level, mark the area '
+                            'on each page with glimpse.scratch_pad(element).')
+        mark_scratch_pad(scratch_pad)
     if _compat.has_slot_context():
         client = ui.context.client
         _remove_existing(client)

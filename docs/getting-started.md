@@ -75,6 +75,7 @@ Under each answer, open **What the assistant saw**. It shows exactly what was se
 | `labels=` | The panel's own texts in your words or your language, for everyone or by user ([labels.md](labels.md)) |
 | `width=` | The panel's starting width, 400 pixels by default. The user can drag its left edge to resize it, and the browser remembers the width. `resizable=False` turns that off |
 | `view_actions=True` | Let the assistant filter and sort tables, set controls, zoom charts, move maps and open tabs, each with Undo ([actions.md](actions.md)) |
+| `scratch_pad=` | An empty area of the page where the assistant puts charts, tables and text the user asks for ([scratch-pad.md](scratch-pad.md)) |
 | `actions=` | Your own functions marked with `@glimpse.action`. Anything beyond a change to the view waits for the user to approve it ([actions.md](actions.md)) |
 | `screenshots=` | `"unreadable"` lets the assistant look at an image of a map, a 3D scene or another widget it cannot read as data ([screenshots.md](screenshots.md)) |
 | `telemetry=True` | OpenTelemetry traces and metrics, with no page text by default ([observability.md](observability.md)) |

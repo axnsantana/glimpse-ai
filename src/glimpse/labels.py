@@ -181,6 +181,10 @@ BUILTIN_ACTION_LABELS = MappingProxyType({
     'action_zoom_map': 'Move a map',
     'action_set_series_visible': 'Show or hide a series',
     'action_open_section': 'Open a section',
+    'action_pad_chart': 'Add a chart',
+    'action_pad_table': 'Add a table',
+    'action_pad_text': 'Add a text',
+    'action_pad_remove': 'Remove an item',
     'action_set_control': 'Set {control}',
     'action_set_control_details': 'This changes a control on the page, as if you had done it yourself.',
 })
@@ -203,12 +207,35 @@ ARGUMENT_LABELS = MappingProxyType({
     'argument_zoom': 'zoom',
     'argument_series': 'series',
     'argument_visible': 'visible',
+    'argument_title': 'title',
+    'argument_item_id': 'item',
     'yes': 'yes',
     'no': 'no',
 })
 
+PAD_LABELS = MappingProxyType({
+    # The scratch pad, an area of the page that the assistant fills.
+    'pad_empty': 'Ask the assistant for a chart, a table or a summary, and it appears here.',
+    'pad_title': 'Made by the assistant',
+    'pad_clear': 'Clear',
+    'pad_remove': 'Remove: {title}',
+    'pad_made': 'By the assistant, from {source}. {time}',
+    'pad_written': 'Written by the assistant. {time}',
+    'pad_limited': 'Showing {count} of {total}.',
+    'pad_no_value': '(empty)',
+    # Names of calculated columns.
+    'pad_rows': 'Rows',
+    'pad_sum': '{column} (sum)',
+    'pad_mean': '{column} (average)',
+    'pad_median': '{column} (median)',
+    'pad_min': '{column} (lowest)',
+    'pad_max': '{column} (highest)',
+    'pad_count': '{column} (count)',
+    'pad_distinct': '{column} (different values)',
+})
+
 LABELS = MappingProxyType(
-    {**BROWSER_LABELS, **SERVER_LABELS, **NOTE_LABELS, **BUILTIN_ACTION_LABELS, **ARGUMENT_LABELS})
+    {**BROWSER_LABELS, **SERVER_LABELS, **NOTE_LABELS, **BUILTIN_ACTION_LABELS, **ARGUMENT_LABELS, **PAD_LABELS})
 """Every name that labels= accepts, with its English text. Words in braces are filled in."""
 
 _PLACEHOLDER = re.compile(r'\{(\w+)\}')

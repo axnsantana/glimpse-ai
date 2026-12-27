@@ -22,6 +22,7 @@ from ...session import FINAL_STATUSES, ChatSession, Turn
 from . import _compat
 from .capture import capture_page
 from .controls import control_actions
+from .scratch_pad import ScratchPad, find_pad, pad_actions
 from .screenshot import capture_element
 from .view_actions import view_actions
 
@@ -108,6 +109,8 @@ class GlimpsePanel(Element, component='panel.js'):
             background_tasks.create(history.sweep(), name='glimpse delete expired conversations')
         self._path = _compat.page_url(client)
         self._tab_key = _compat.page_key(client)
+        self._pad: ScratchPad | None = None
+        self.scratch_pad()  # So that an empty one says what it is for.
         self.answering = False
         """Whether an answer to a question in this panel is running."""
         if keep_history and chat:
@@ -252,7 +255,18 @@ class GlimpsePanel(Element, component='panel.js'):
 
     def _view_actions(self, page: Any) -> list[Any]:
         allowed = self.session.config.view_actions
-        return [*view_actions(self.client, page, allowed), *control_actions(self.client, page, allowed)] if allowed else []
+        actions = [*view_actions(self.client, page, allowed), *control_actions(self.client, page, allowed)] if allowed else []
+        pad = self.scratch_pad()
+        return [*actions, *pad_actions(pad, page)] if pad is not None else actions
+
+    def scratch_pad(self) -> ScratchPad | None:
+        """The page's scratch pad, if the app marked an area for one. It may have been added after the panel."""
+        area = find_pad(self.client)
+        if area is None:
+            self._pad = None
+        elif self._pad is None or self._pad.area is not area:
+            self._pad = ScratchPad(self.client, area, self.labels, self.session.config.allowed_link_hosts)
+        return self._pad
 
     async def _screenshot(self, snapshot: ElementSnapshot, longest: int) -> Image:
         return await capture_element(self.client, snapshot, longest, self.session.config.exclude_fields)

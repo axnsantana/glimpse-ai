@@ -21,7 +21,16 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import telemetry
-from .actions import BUILTIN_VIEW_ACTIONS, Action, ActionError, ActionRecord, Undoable, _show, convert_arguments
+from .actions import (
+    BUILTIN_VIEW_ACTIONS,
+    SCRATCH_PAD_ACTIONS,
+    Action,
+    ActionError,
+    ActionRecord,
+    Undoable,
+    _show,
+    convert_arguments,
+)
 from .builder import _redact_page, prepare_request, resolve_budget
 from .config import GlimpseConfig
 from .engine import Engine, EngineError, Message, system_prompt_of
@@ -180,7 +189,7 @@ class Turn:
         }
 
     def _action_label(self, name: str, label: str) -> str:
-        return self.labels.action(label) if name in BUILTIN_VIEW_ACTIONS else label
+        return self.labels.action(label) if name in (*BUILTIN_VIEW_ACTIONS, *SCRATCH_PAD_ACTIONS) else label
 
     def _shown_approval(self, approval: dict[str, Any]) -> dict[str, Any]:
         shown = {key: value for key, value in approval.items() if key != 'name'}
@@ -239,6 +248,10 @@ def _result_text(result: Any) -> str:
 
 
 def _shown_arguments(record: ActionRecord, labels: Labels) -> list[tuple[str, str]]:
+    if record.name in SCRATCH_PAD_ACTIONS:
+        # The item on the pad says the rest.
+        return [(labels.argument(name), _shown_value(record.arguments[name], labels)) for name in ('title', 'item_id')
+                if name in record.arguments]
     builtin = record.name in BUILTIN_VIEW_ACTIONS
     return [(labels.argument(name) if builtin else name.replace('_', ' '), _shown_value(value, labels))
             for name, value in record.arguments.items()]

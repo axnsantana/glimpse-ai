@@ -55,6 +55,10 @@ Language models cannot reliably separate instructions from data. A table cell th
 
 `on_feedback=` hands your function the question, the answer and the user's comment. The question and the comment go through `redact=` first. The answer is what the model wrote, which saw only redacted text. Glimpse stores none of it. With `telemetry=` on, the rating is also recorded there, and the comment only with `content="redacted"` or `"full"`. Where you save it is up to you, and it may contain page data.
 
+## The scratch pad
+
+Off unless you mark an area with `scratch_pad=`. The model chooses data and a kind of chart, and Glimpse computes the values and writes the chart's options, so neither the model nor the page can put script in them. Text there goes through the same sanitizer as answers. Everything on it is marked as made by the assistant. See [scratch-pad.md](scratch-pad.md#security).
+
 ## Saved conversations
 
 Off unless you pass `history=`. Then questions and answers, which hold page data, are written to the folder or bucket you name, after `redact=`. Each user reaches only the folder of the id that `user=` gives, and the browser can only name a conversation inside it. So `user=` must come from your login, never from something the user can edit. What is read back is checked again before it is shown. See [history.md](history.md) for what is saved, how to delete it and the permissions a bucket needs.

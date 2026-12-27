@@ -57,6 +57,12 @@ This is version 0.8, and these are the limits we know of.
 - **Undo sets the old value.** It runs `on_change` again, and does not reverse what your code did outside the page.
 - **Not offered:** text fields, date pickers for several separate dates, date masks with month names, and a `ui.table` that loads its pages from the server.
 
+## Scratch pad
+
+- An item does not follow later changes on the page, and a reload empties the pad.
+- Glimpse computes the values, but the model chooses the data and the calculation, and can choose wrong. How often was not measured with a real model.
+- No stacked or combined charts, maps, percentiles, shares of a total or joins between two tables.
+
 ## Conversations
 
 - With `history=`, the list shows the last 50 conversations and has no search. Two tabs that save the same conversation in the same moment can overwrite one another. See [history.md](history.md).
