@@ -40,6 +40,7 @@ DEFAULT_GEMINI_MODEL = 'gemini-flash-latest'
 DEFAULT_VERTEX_LOCATION = 'global'
 OLLAMA_BASE_URL = 'http://localhost:11434/v1'
 
+PROMPT_CACHES = ('instructions', 'conversation', None)
 PROVIDERS = ('anthropic', 'openai', 'ollama', 'gemini', 'vertex')
 NO_MODEL_MESSAGE = ('No model is configured. Set ANTHROPIC_API_KEY or OPENAI_API_KEY on the server, '
                     'or pass model= to glimpse.attach().')
@@ -65,6 +66,8 @@ class RoundResult:
     stop_reason: str = ''
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
     notice: str = ''
 
 
@@ -220,6 +223,7 @@ def make_provider(
     location: str | None = None,
     max_output_tokens: int = 16000,
     effort: str = 'medium',
+    prompt_cache: str | None = 'instructions',
 ) -> Provider:
     """Build the provider client for one answer. Raises EngineError with a message for the end user."""
     if not model:
@@ -230,7 +234,7 @@ def make_provider(
 
         cloud = google_cloud(project, location) if name == 'vertex' else None
         return AnthropicProvider(model_name, api_key=api_key, base_url=base_url, max_output_tokens=max_output_tokens,
-                                 effort=effort, vertex=cloud)
+                                 effort=effort, vertex=cloud, prompt_cache=prompt_cache)
     if name in ('gemini', 'vertex'):
         from ._google import GeminiProvider
 
@@ -260,6 +264,9 @@ class DirectEngine:
     :param location: the Vertex AI location, instead of GOOGLE_CLOUD_LOCATION. Default "global"
     :param context_window: the model's context window in tokens, for budget="model", when Glimpse does not know
         the model, such as a local one
+    :param prompt_cache: what Claude keeps for 5 minutes, to read again at a lower price. "instructions" (the default)
+        is the system prompt and the tools. "conversation" adds the page and the conversation, which costs less when
+        questions need tool rounds and more when they do not. None turns it off. Other providers ignore it
     """
 
     def __init__(
@@ -276,7 +283,11 @@ class DirectEngine:
         effort: str = 'medium',
         provider: Provider | None = None,
         context_window: int | None = None,
+        prompt_cache: str | None = 'instructions',
     ) -> None:
+        if prompt_cache not in PROMPT_CACHES:
+            raise ValueError(f'prompt_cache must be one of {PROMPT_CACHES}, got {prompt_cache!r}.')
+        self.prompt_cache = prompt_cache
         self.model = model
         self._context_window = context_window
         self.system_prompt = system_prompt
@@ -322,7 +333,8 @@ class DirectEngine:
 
     def _make_provider(self) -> Provider:
         return make_provider(self.model, api_key=self.api_key, base_url=self.base_url, project=self.project,
-                             location=self.location, max_output_tokens=self.max_output_tokens, effort=self.effort)
+                             location=self.location, max_output_tokens=self.max_output_tokens, effort=self.effort,
+                             prompt_cache=self.prompt_cache)
 
     async def respond(self, messages: list[Message], page: PageContext) -> AsyncIterator[EngineEvent]:
         # The page goes in the final user message only, so history stays small and the
@@ -365,7 +377,7 @@ async def tool_loop(provider: Provider, system: str, sent: list[Message], page: 
     trace = telemetry.current()
 
     remaining = page.report.remaining or 0
-    input_tokens = output_tokens = 0
+    input_tokens = output_tokens = cache_read = cache_write = 0
     for round_number in range(max_tool_rounds + 1):
         use_tools = round_number < max_tool_rounds and remaining > MIN_TOKENS_FOR_TOOLS
         result = RoundResult()
@@ -395,10 +407,13 @@ async def tool_loop(provider: Provider, system: str, sent: list[Message], page: 
                 raise
             finally:
                 trace.model_done(call, input_tokens=result.input_tokens, output_tokens=result.output_tokens,
+                                 cache_read=result.cache_read_tokens, cache_write=result.cache_write_tokens,
                                  stop_reason=result.stop_reason, first_chunk=first_chunk, text=''.join(text),
                                  error_type=error_type)
         input_tokens += result.input_tokens
         output_tokens += result.output_tokens
+        cache_read += result.cache_read_tokens
+        cache_write += result.cache_write_tokens
         if result.notice:
             yield Custom('glimpse.notice', result.notice)
         # Some local models ignore tool_choice. A round without tools is the last round regardless.
@@ -441,7 +456,8 @@ async def tool_loop(provider: Provider, system: str, sent: list[Message], page: 
         conversation.add_tool_results(outcomes)
         if images and send_images is not None:
             send_images(images)
-    yield usage_event(Usage(input_tokens=input_tokens, output_tokens=output_tokens, model=model))
+    yield usage_event(Usage(input_tokens=input_tokens, output_tokens=output_tokens, model=model,
+                            cache_read_tokens=cache_read, cache_write_tokens=cache_write))
 
 
 def tool_call_record(name: str, arguments: Any, is_error: bool) -> Custom:

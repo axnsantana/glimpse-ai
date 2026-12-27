@@ -3,8 +3,8 @@
 Run:    python examples/02_sales_dashboard.py
 
 It uses every main NiceGUI data element: ui.echart, ui.plotly, ui.aggrid and
-ui.table, plus inputs and tabs. Nothing is annotated, and attach() is the only
-Glimpse call.
+ui.table, plus inputs and tabs. Nothing is annotated. Besides attach(), the only
+Glimpse call is an "ask about this" button next to each chart.
 
 The assistant reads applied state, not just base data. Try this sequence:
 
@@ -18,7 +18,9 @@ The assistant reads applied state, not just base data. Try this sequence:
    other tabs are read too, and the Orders grid keeps the filter you set there.
 5. Drag the zoom slider on the chart, or click a legend entry to hide a series,
    and ask about the trend.
-6. Open "What the assistant saw" under an answer to see exactly what was sent.
+6. Press the small button below one of the charts. The assistant explains that
+   chart and not the other one.
+7. Open "What the assistant saw" under an answer to see exactly what was sent.
 """
 
 import random
@@ -113,6 +115,11 @@ def dashboard() -> None:
                     ],
                 }).classes('w-1/2 h-80')
                 product_chart = ui.plotly(product_figure(ORDERS)).classes('w-1/2 h-80')
+            with ui.row().classes('w-full no-wrap gap-4'):
+                with ui.row().classes('w-1/2 justify-end'):
+                    glimpse.ask_button(trend, 'Explain the monthly revenue and cost')
+                with ui.row().classes('w-1/2 justify-end'):
+                    glimpse.ask_button(product_chart, 'Explain the revenue by product')
 
         with ui.tab_panel(orders_tab):
             ui.label('Orders')

@@ -55,6 +55,10 @@ They only see what Glimpse read: a withheld element or column is never offered, 
 
 They use the widgets' own APIs, so the events your app may listen for still fire: `filterChanged` and `sortChanged` for grids, `datazoom` for charts, and your tabs' `on_change`. One exception: hiding an ECharts series fires `legendselected` or `legendunselected`, not the `legendselectchanged` that a click on the legend fires.
 
+### The scratch pad
+
+To let the assistant add charts, tables and text of its own, give it an area of the page with `scratch_pad=`. It does not need `view_actions=`. See [scratch-pad.md](scratch-pad.md).
+
 ### Page controls
 
 Setting a dropdown or a switch runs your `on_change`, and Glimpse cannot know whether that only filters a chart or starts a job. So by default the user sees a card, such as "Set Region?" with the new value, and the control changes after **Allow**. You decide per control:

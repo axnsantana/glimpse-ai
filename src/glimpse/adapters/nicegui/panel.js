@@ -31,7 +31,7 @@ button:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2
 .panel { position: fixed; top: 0; right: 0; bottom: 0; width: var(--width); max-width: 100vw; display: flex;
   flex-direction: column; background: var(--bg); border-left: 1px solid var(--line);
   box-shadow: -4px 0 18px rgba(0,0,0,.08); }
-.panel[hidden], .launcher[hidden], .comment[hidden] { display: none; }
+.panel[hidden], .launcher[hidden], .comment[hidden], .log[hidden] { display: none; }
 .grip { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: ew-resize; touch-action: none; z-index: 1; }
 .grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; }
 .grip:hover::after, .grip:focus-visible::after, .grip.dragging::after { background: var(--accent); }
@@ -127,6 +127,22 @@ header h2 { margin: 0; flex: 1; font-size: 15px; font-weight: 600; }
 .comment textarea { min-height: 34px; padding: 6px 8px; font-size: 13px; }
 .comment button { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--fg); }
 .comment button:hover { background: var(--bg-hover); }
+
+.save-status { padding: 6px 14px; font-size: 12.5px; color: var(--danger); border-top: 1px solid var(--line); }
+.save-status:empty { display: none; }
+.history { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.history p { margin: 0; color: var(--fg-soft); font-size: 13px; }
+.history .back { align-self: flex-start; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+.history .back:hover { background: var(--bg-hover); }
+.history .problem { color: var(--danger); }
+.saved { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: 8px; }
+.saved .reopen { flex: 1; min-width: 0; padding: 8px 10px; text-align: left; border-radius: 8px; }
+.saved .reopen:hover { background: var(--bg-hover); }
+.saved .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved .when { display: block; font-size: 12px; color: var(--fg-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved .remove { flex: none; padding: 0 10px; font-size: 12px; color: var(--fg-soft); }
+.saved .remove.sure { color: var(--danger); font-weight: 600; }
+.asked { align-self: flex-end; font-size: 11.5px; color: var(--fg-soft); }
 
 details { font-size: 12.5px; color: var(--fg-soft); }
 summary { cursor: pointer; }
@@ -266,6 +282,10 @@ export default {
     this.host?.remove();
   },
   methods: {
+    t(name, values = {}) {
+      // One of the panel's own texts, in the app's words. Always goes in as text, never as HTML.
+      return this.config.labels[name].replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ""));
+    },
     buildPanel() {
       const config = this.config;
       this.host = make("div");
@@ -284,9 +304,9 @@ export default {
       this.width = this.clampWidth(this.wanted);
       this.root.style.setProperty("--width", `${this.width}px`);
 
-      this.launcher = make("button", "launcher", `Ask`);
+      this.launcher = make("button", "launcher", this.t("ask"));
       this.launcher.type = "button";
-      this.launcher.setAttribute("aria-label", `Open ${config.title}`);
+      this.launcher.setAttribute("aria-label", this.t("open_panel", { title: config.title }));
       this.launcher.addEventListener("click", () => this.setOpen(true));
       this.root.appendChild(this.launcher);
 
@@ -301,19 +321,31 @@ export default {
         this.connectButton = make("button", "icon connect-button");
         this.connectButton.type = "button";
         this.connectButton.appendChild(make("span", "agent-dot"));
-        this.connectButton.appendChild(document.createTextNode(" Agent"));
-        this.connectButton.title = "Connect an agent";
-        this.connectButton.setAttribute("aria-label", "Connect an agent");
+        this.connectButton.appendChild(document.createTextNode(` ${this.t("agent")}`));
+        this.connectButton.title = this.t("agent_connect");
+        this.connectButton.setAttribute("aria-label", this.t("agent_connect"));
         this.connectButton.addEventListener("click", () => this.$emit("glimpse_mcp_open", {}));
         header.appendChild(this.connectButton);
       }
       if (config.chat !== false) {
-        const clear = make("button", "icon", "New chat");
+        const clear = make("button", "icon", this.t("new_chat"));
         clear.type = "button";
-        clear.addEventListener("click", () => this.$emit("glimpse_clear", {}));
+        clear.addEventListener("click", () => {
+          this.hideHistory();
+          this.$emit("glimpse_clear", {});
+        });
         header.appendChild(clear);
+        if (config.history) {
+          this.historyButton = make("button", "icon", this.t("history"));
+          this.historyButton.type = "button";
+          this.historyButton.addEventListener("click", () => {
+            if (this.historyBox) this.hideHistory();
+            else this.showHistory(null, "");
+          });
+          header.insertBefore(this.historyButton, clear);
+        }
       }
-      const close = make("button", "icon", "Close");
+      const close = make("button", "icon", this.t("close"));
       close.type = "button";
       close.addEventListener("click", () => this.setOpen(false));
       header.appendChild(close);
@@ -329,12 +361,15 @@ export default {
       this.panel.appendChild(this.log);
       this.connectBox = null;
       this.showEmpty();
+      this.saveStatus = make("div", "save-status");
+      this.saveStatus.setAttribute("role", "status");
+      this.panel.appendChild(this.saveStatus);
 
       const form = make("form");
       this.input = make("textarea");
       this.input.rows = 1;
-      this.input.placeholder = "Ask about this page";
-      this.input.setAttribute("aria-label", "Your question");
+      this.input.placeholder = this.t("question_placeholder");
+      this.input.setAttribute("aria-label", this.t("question"));
       this.input.addEventListener("input", () => this.fitInput());
       this.input.addEventListener("keydown", (event) => {
         if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -345,7 +380,7 @@ export default {
       });
       this.input.addEventListener("keyup", (event) => event.stopPropagation());
       form.appendChild(this.input);
-      this.sendButton = make("button", "send", "Send");
+      this.sendButton = make("button", "send", this.t("send"));
       this.sendButton.type = "submit";
       form.appendChild(this.sendButton);
       form.addEventListener("submit", (event) => {
@@ -380,16 +415,17 @@ export default {
     },
     ask(text) {
       this.follow = true;
+      this.hideHistory();
       this.$emit("glimpse_send", { text });
     },
     buildGrip() {
       // A handle on the panel's left edge: drag it, use the arrow keys on it, or double-click it to reset.
       const grip = make("div", "grip");
       grip.tabIndex = 0;
-      grip.title = "Drag to resize. Double-click to reset.";
+      grip.title = this.t("resize_hint");
       grip.setAttribute("role", "separator");
       grip.setAttribute("aria-orientation", "vertical");
-      grip.setAttribute("aria-label", "Resize the panel");
+      grip.setAttribute("aria-label", this.t("resize"));
       grip.setAttribute("aria-valuemin", String(Math.min(MIN_WIDTH, this.config.width)));
       this.grip = grip;
       this.updateGrip();
@@ -471,7 +507,7 @@ export default {
     setAgentStatus(paired) {
       this.root.classList.toggle("paired", Boolean(paired));
       if (this.connectButton) {
-        const label = paired ? "Agent connected" : "Connect an agent";
+        const label = this.t(paired ? "agent_connected" : "agent_connect");
         this.connectButton.title = label;
         this.connectButton.setAttribute("aria-label", label);
       }
@@ -481,8 +517,8 @@ export default {
       this.hideConnect();
       const box = make("div", "connect");
       box.setAttribute("role", "dialog");
-      box.setAttribute("aria-label", "Connect an agent");
-      box.appendChild(make("h3", "", "Connect an agent"));
+      box.setAttribute("aria-label", this.t("agent_connect"));
+      box.appendChild(make("h3", "", this.t("agent_connect")));
       box.appendChild(make("p", "", info.intro));
       for (const [label, text] of info.snippets) {
         box.appendChild(make("p", "", label));
@@ -491,7 +527,7 @@ export default {
       for (const note of info.notes) box.appendChild(make("p", "", note));
       const buttons = make("div", "buttons");
       if (info.paired && info.can_disconnect) {
-        const disconnect = make("button", "danger", "Disconnect");
+        const disconnect = make("button", "danger", this.t("agent_disconnect"));
         disconnect.type = "button";
         disconnect.addEventListener("click", () => {
           this.$emit("glimpse_mcp_disconnect", {});
@@ -499,7 +535,7 @@ export default {
         });
         buttons.appendChild(disconnect);
       }
-      const close = make("button", "", "Close");
+      const close = make("button", "", this.t("close"));
       close.type = "button";
       close.addEventListener("click", () => this.hideConnect());
       buttons.appendChild(close);
@@ -528,9 +564,7 @@ export default {
       this.log.replaceChildren();
       if (this.connectBox) this.log.appendChild(this.connectBox);
       const empty = make("div", "empty");
-      empty.appendChild(make("p", "", this.config.chat === false
-        ? "Connect an agent to let it read this page. What it does shows here."
-        : "Ask about anything on this page. The assistant reads the page when you send your question."));
+      empty.appendChild(make("p", "", this.t(this.config.chat === false ? "empty_agent" : "empty")));
       if (this.config.suggestions.length && this.config.chat !== false) {
         const list = make("div", "suggestions");
         for (const suggestion of this.config.suggestions) {
@@ -543,14 +577,76 @@ export default {
       }
       this.log.appendChild(empty);
     },
+    setSaveStatus(text) {
+      this.saveStatus.textContent = text;
+    },
+    showHistory(saved, problem) {
+      // Titles come from the server as plain text, and go in with textContent only.
+      if (!saved) this.$emit("glimpse_history", {});
+      else if (!this.historyBox) return;  // Closed while it was loading.
+      this.hideHistory();
+      const box = make("div", "history");
+      box.setAttribute("role", "region");
+      box.setAttribute("aria-label", this.t("history"));
+      const back = make("button", "back", this.t("history_back"));
+      back.type = "button";
+      back.addEventListener("click", () => this.hideHistory());
+      box.appendChild(back);
+      if (problem) box.appendChild(make("p", "problem", problem));
+      if (!saved) box.appendChild(make("p", "", this.t("history_loading")));
+      else if (!saved.length && !problem) box.appendChild(make("p", "", this.t("history_empty")));
+      for (const item of saved || []) box.appendChild(this.savedRow(item));
+      this.historyBox = box;
+      this.log.hidden = true;
+      this.log.after(box);
+      this.historyButton.setAttribute("aria-expanded", "true");
+    },
+    savedRow(item) {
+      const row = make("div", "saved");
+      const open = make("button", "reopen");
+      open.type = "button";
+      open.appendChild(make("span", "title", item.title));
+      open.appendChild(make("span", "when", this.dateText(item.updated)));
+      open.title = item.title;
+      open.addEventListener("click", () => {
+        open.disabled = true;
+        this.$emit("glimpse_history_open", { id: item.id });
+      });
+      const remove = make("button", "remove", this.t("history_delete"));
+      remove.type = "button";
+      remove.setAttribute("aria-label", this.t("history_delete_this", { title: item.title }));
+      remove.addEventListener("click", () => {
+        if (!remove.classList.contains("sure")) {
+          remove.classList.add("sure");
+          remove.textContent = this.t("history_confirm");
+          remove.removeAttribute("aria-label");
+          return;
+        }
+        remove.disabled = true;
+        this.$emit("glimpse_history_delete", { id: item.id });
+      });
+      row.append(open, remove);
+      return row;
+    },
+    hideHistory() {
+      if (!this.historyBox) return;
+      this.historyBox.remove();
+      this.historyBox = null;
+      this.log.hidden = false;
+      this.historyButton.setAttribute("aria-expanded", "false");
+    },
+    dateText(seconds) {
+      return new Date(seconds * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    },
     clear() {
       this.turnNodes.clear();
       this.setBusy(false);
+      this.setSaveStatus("");
       this.showEmpty();
     },
     setBusy(busy) {
       this.busy = busy;
-      this.sendButton.textContent = busy ? "Stop" : "Send";
+      this.sendButton.textContent = this.t(busy ? "stop" : "send");
       this.sendButton.classList.toggle("stop", busy);
     },
     upsert(turn) {
@@ -564,6 +660,8 @@ export default {
         for (const other of this.turnNodes.values()) this.setFollowUps(other, []);
         const root = make("div", "turn");
         root.appendChild(make("div", turn.agent ? "question agent" : "question", turn.question));
+        // An answer from before may hold old numbers, so it says when it was.
+        if (turn.restored && turn.asked_at) root.appendChild(make("div", "asked", this.dateText(turn.asked_at)));
         const answer = make("div", "answer");
         root.appendChild(answer);
         this.log.appendChild(root);
@@ -584,7 +682,7 @@ export default {
       if (!questions.length) return;
       const list = make("div", "suggestions follow-ups");
       list.setAttribute("role", "group");
-      list.setAttribute("aria-label", "Suggested follow-up questions");
+      list.setAttribute("aria-label", this.t("follow_ups"));
       for (const question of questions) {
         const button = make("button", "follow-up", question);
         button.type = "button";
@@ -615,16 +713,16 @@ export default {
       for (const notice of turn.notices) answer.appendChild(make("div", "notice", notice));
       if (turn.sources.length) {
         const meta = make("div", "meta");
-        meta.appendChild(make("span", "", "Sources:"));
+        meta.appendChild(make("span", "", this.t("sources")));
         for (const source of sources.values()) {
           const chip = make("button", "source", source.label);
           chip.type = "button";
           if (source.restored) {
             // The page was reloaded since this answer, so the element it read may be gone.
             chip.disabled = true;
-            chip.title = "From before the page was reloaded";
+            chip.title = this.t("old_source");
           } else {
-            chip.title = `Show ${source.label} on the page`;
+            chip.title = this.t("show_source", { source: source.label });
             chip.addEventListener("click", () => this.reveal(source));
           }
           meta.appendChild(chip);
@@ -655,28 +753,28 @@ export default {
         const { rating, comment: said, failed } = turn.feedback;
         for (const [name, button] of Object.entries(thumbs)) button.setAttribute("aria-pressed", String(rating === name));
         comment.hidden = !rating || Boolean(said);
-        status.textContent = failed ? "Your feedback could not be sent." : said ? "Thanks for your feedback." : "";
+        status.textContent = failed ? this.t("feedback_failed") : said ? this.t("feedback_thanks") : "";
       }
       return bar;
     },
     buildToolbar(turn, nodes) {
       const bar = make("div", "toolbar");
-      const copy = this.toolButton("copy", "Copy answer");
+      const copy = this.toolButton("copy", this.t("copy"));
       bar.appendChild(copy);
       const status = make("span", "tool-status");
       status.setAttribute("role", "status");
       let thumbs = null;
       let comment = null;
       if (this.config.feedback && turn.rateable) {
-        thumbs = { up: this.toolButton("up", "Good answer"), down: this.toolButton("down", "Bad answer") };
+        thumbs = { up: this.toolButton("up", this.t("good_answer")), down: this.toolButton("down", this.t("bad_answer")) };
         const send = (rating, text) => this.$emit("glimpse_feedback", { turn: turn.id, rating, comment: text });
         comment = make("div", "comment");
         comment.hidden = true;
         const box = make("textarea");
         box.rows = 1;
         box.maxLength = 2000;
-        box.placeholder = "Add a comment (optional)";
-        box.setAttribute("aria-label", "Comment on this answer");
+        box.placeholder = this.t("comment_placeholder");
+        box.setAttribute("aria-label", this.t("comment"));
         const submit = () => {
           const rating = Object.keys(thumbs).find((name) => thumbs[name].getAttribute("aria-pressed") === "true");
           if (rating && box.value.trim()) send(rating, box.value.trim());
@@ -690,7 +788,7 @@ export default {
             }
           });
         }
-        const done = make("button", "", "Send comment");
+        const done = make("button", "", this.t("send_comment"));
         done.type = "button";
         done.addEventListener("click", submit);
         comment.append(box, done);
@@ -717,22 +815,20 @@ export default {
         clearTimeout(button.timer);
         button.timer = setTimeout(() => { if (status.textContent === message) status.textContent = ""; }, 2000);
       };
-      writeClipboard(text, html).then(() => say("Copied"), () => say("Could not copy"));
+      writeClipboard(text, html).then(() => say(this.t("copied")), () => say(this.t("copy_failed")));
     },
     renderActions(actions, turnId) {
-      const words = { done: "Done", undone: "Undone", declined: "Declined", expired: "Not approved in time", failed: "Failed",
-        unavailable: "Not available", limit: "Not run" };
       const row = make("div", "actions");
       for (const action of actions) {
         const shown = action.arguments.map(([name, value]) => `${name}: ${value}`).join(", ");
-        const text = `${words[action.status] || action.status}: ${action.label}${shown ? ` (${shown})` : ""}`;
+        const text = `${this.t(`action_${action.status}`)}: ${action.label}${shown ? ` (${shown})` : ""}`;
         const chip = make("span", `action ${action.status}`, text);
         chip.title = text;
         row.appendChild(chip);
         if (action.undoable) {
-          const undo = make("button", "undo", "Undo");
+          const undo = make("button", "undo", this.t("undo"));
           undo.type = "button";
-          undo.title = `Undo: ${action.label}`;
+          undo.title = this.t("undo_action", { action: action.label });
           undo.addEventListener("click", () => {
             undo.disabled = true;
             this.$emit("glimpse_undo", { turn: turnId, index: actions.indexOf(action) });
@@ -746,8 +842,9 @@ export default {
       // Everything here came from the server as plain values, and goes in with textContent only.
       const card = make("div", `approval ${approval.level}`);
       card.setAttribute("role", "group");
-      card.setAttribute("aria-label", `Approve ${approval.label}?`);
-      card.appendChild(make("h3", "", `Allow the assistant to: ${approval.label}?`));
+      const title = this.t("approve_title", { action: approval.label });
+      card.setAttribute("aria-label", title);
+      card.appendChild(make("h3", "", title));
       if (approval.description) card.appendChild(make("p", "", approval.description));
       if (approval.arguments.length) {
         const list = make("dl");
@@ -758,9 +855,9 @@ export default {
         card.appendChild(list);
       }
       const buttons = make("div", "buttons");
-      const approve = make("button", "approve", "Allow");
+      const approve = make("button", "approve", this.t("approve"));
       approve.type = "button";
-      const decline = make("button", "decline", "Don't allow");
+      const decline = make("button", "decline", this.t("decline"));
       decline.type = "button";
       const answer = (approved) => {
         approve.disabled = decline.disabled = true;
@@ -775,7 +872,7 @@ export default {
     },
     buildDetails(turn, nodes) {
       const details = make("details");
-      details.appendChild(make("summary", "", "What the assistant saw"));
+      details.appendChild(make("summary", "", this.t("inspector")));
       nodes.details = details;
       nodes.inspection = make("div", "inspection");
       details.appendChild(nodes.inspection);
@@ -790,13 +887,13 @@ export default {
       const box = nodes.inspection;
       box.replaceChildren();
       if (!data.available) {
-        box.appendChild(make("div", "", "The page was not captured for this answer."));
+        box.appendChild(make("div", "", this.t("inspector_empty")));
         return;
       }
       if (data.budget === null) {
-        box.appendChild(make("div", "", `${data.tokens.toLocaleString()} tokens, estimated. No budget limit.`));
+        box.appendChild(make("div", "", this.t("inspector_no_budget", { tokens: data.tokens.toLocaleString() })));
       } else {
-        box.appendChild(make("div", "", `${data.tokens.toLocaleString()} of ${data.budget.toLocaleString()} budget tokens, estimated.`));
+        box.appendChild(make("div", "", this.t("inspector_tokens", { tokens: data.tokens.toLocaleString(), budget: data.budget.toLocaleString() })));
         const meter = make("div", "meter");
         const bar = make("span");
         bar.style.width = `${Math.min(100, (100 * data.tokens) / data.budget)}%`;
@@ -809,24 +906,26 @@ export default {
         parts.appendChild(make("span", "", tokens.toLocaleString()));
       }
       box.appendChild(parts);
-      if (data.dropped_messages) box.appendChild(make("div", "", `${data.dropped_messages} older message(s) were left out to fit the budget.`));
+      if (data.dropped_messages) box.appendChild(make("div", "", this.t("inspector_dropped", { count: data.dropped_messages })));
       if (data.usage && !data.usage.estimated) {
+        const cached = data.usage.cached ? this.t("inspector_cached", { tokens: data.usage.cached.toLocaleString() }) : "";
         const cost = data.usage.cost === null ? "" : `, $${data.usage.cost.toFixed(4)}`;
-        box.appendChild(make("div", "", `Model reported ${data.usage.input.toLocaleString()} in, ${data.usage.output.toLocaleString()} out${cost}.`));
+        box.appendChild(make("div", "", this.t("inspector_usage", {
+          input: data.usage.input.toLocaleString(), cached, output: data.usage.output.toLocaleString(), cost })));
       }
       if (data.tool_calls.length) {
-        box.appendChild(make("div", "", "Tools used:"));
+        box.appendChild(make("div", "", this.t("inspector_tools")));
         box.appendChild(make("pre", "", data.tool_calls.map((call) => `${call.name} ${call.arguments}`).join("\n")));
       }
       if (data.actions && data.actions.length) {
-        box.appendChild(make("div", "", "Actions:"));
+        box.appendChild(make("div", "", this.t("inspector_actions")));
         box.appendChild(make("pre", "", data.actions.map((action) =>
-          `${action.name} ${action.arguments} -> ${action.status}${action.confirmed ? " (approved by the user)" : ""}${action.result ? `\n  ${action.result}` : ""}`).join("\n")));
+          `${action.name} ${action.arguments} -> ${action.status}${action.confirmed ? ` ${this.t("inspector_approved")}` : ""}${action.result ? `\n  ${action.result}` : ""}`).join("\n")));
       }
       if (data.images && data.images.length) {
         // Images the server captured and checked. They are decoded here and drawn on a canvas, so the panel
         // never has an <img> element, and nothing in it can make the browser load anything from the network.
-        box.appendChild(make("div", "", "Images sent:"));
+        box.appendChild(make("div", "", this.t("inspector_images")));
         const row = make("div", "images");
         for (const image of data.images) {
           const match = typeof image.data_url === "string" ? SAFE_IMAGE.exec(image.data_url) : null;
@@ -834,7 +933,7 @@ export default {
           const figure = make("figure");
           const canvas = make("canvas");
           canvas.setAttribute("role", "img");
-          canvas.setAttribute("aria-label", `Image of ${image.label}`);
+          canvas.setAttribute("aria-label", this.t("inspector_image", { source: image.label }));
           const bytes = Uint8Array.from(atob(match[2]), (character) => character.charCodeAt(0));
           createImageBitmap(new Blob([bytes], { type: `image/${match[1]}` })).then((bitmap) => {
             canvas.width = bitmap.width;
@@ -849,14 +948,14 @@ export default {
         box.appendChild(row);
       }
       if (data.system_prompt) {
-        box.appendChild(make("div", "", "System prompt:"));
+        box.appendChild(make("div", "", this.t("inspector_system_prompt")));
         box.appendChild(make("pre", "", data.system_prompt));
       }
       if (data.developer_context) {
-        box.appendChild(make("div", "", "Developer context:"));
+        box.appendChild(make("div", "", this.t("inspector_context")));
         box.appendChild(make("pre", "", data.developer_context));
       }
-      box.appendChild(make("div", "", "Page state sent:"));
+      box.appendChild(make("div", "", this.t("inspector_page")));
       box.appendChild(make("pre", "", data.page));
     },
     reveal(source) {

@@ -9,6 +9,8 @@ real requests against the free token counting endpoint. The scoring sends about 
 5,600 output tokens to Claude Opus 5.5, so it only runs when asked for. Pass thresholds wait for spike S1, so it reports its score:
 
     GLIMPSE_EVAL_MODEL=anthropic:claude-opus-5-5 ANTHROPIC_API_KEY=... pytest -m live -s
+
+GLIMPSE_EVAL_CACHE=instructions, conversation or none sets prompt_cache=, to compare the cost of each.
 """
 
 from __future__ import annotations
@@ -198,14 +200,15 @@ async def test_live_answers():
     if not model:
         pytest.skip('Set GLIMPSE_EVAL_MODEL to run this.')
     passed: dict[str, list[bool]] = {}
-    input_tokens = output_tokens = 0
+    input_tokens = output_tokens = cache_read = cache_write = 0
     ratios = []
     cited = 0
     for case in CASES:
         async with user_simulation(main_file=EXAMPLES / '02_sales_dashboard.py') as user:
             await user.open('/')
             panel = panel_of(user)
-            panel.session.engine = glimpse.DirectEngine(model)
+            cache = os.environ.get('GLIMPSE_EVAL_CACHE', 'instructions')
+            panel.session.engine = glimpse.DirectEngine(model, prompt_cache=None if cache == 'none' else cache)
             panel.session.config = replace(panel.session.config, probe=False)
             await _apply(user, case)
             async with asyncio.timeout(180):
@@ -216,6 +219,8 @@ async def test_live_answers():
             if turn.usage:
                 input_tokens += turn.usage.input_tokens
                 output_tokens += turn.usage.output_tokens
+                cache_read += turn.usage.cache_read_tokens
+                cache_write += turn.usage.cache_write_tokens
                 if not turn.tool_calls and turn.usage.input_tokens:
                     ratios.append(turn.page.report.used / turn.usage.input_tokens)
             cited += bool(turn.citations)
@@ -225,7 +230,7 @@ async def test_live_answers():
         print(f'{category}: {sum(results)}/{len(results)}')
     everything = [result for results in passed.values() for result in results]
     print(f'overall: {sum(everything)}/{len(everything)}, answers with a citation: {cited}/{len(CASES)}')
-    print(f'tokens: {input_tokens} in, {output_tokens} out')
+    print(f'tokens: {input_tokens} in ({cache_read} read from cache, {cache_write} stored), {output_tokens} out')
     if ratios:
         print(f'estimate / actual input tokens: min {min(ratios):.2f}, max {max(ratios):.2f}')
 

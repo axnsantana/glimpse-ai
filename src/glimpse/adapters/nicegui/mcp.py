@@ -97,8 +97,10 @@ class Agents:
         browser = browser_id(panel.client)
         self.touch(panel)
         token = self.hub.pair(browser) if self.mode == 'token' else None
-        panel.run_method('showConnect', connect_info(endpoint_url(panel.client, self.path), token,
-                                                     per_tab=browser.startswith('client:')))
+        info = connect_info(endpoint_url(panel.client, self.path), token, per_tab=browser.startswith('client:'))
+        say = panel.labels.say
+        panel.run_method('showConnect', {**info, 'intro': say(info['intro']), 'notes': [say(note) for note in info['notes']],
+                                         'snippets': [[say(name), text] for name, text in info['snippets']]})
 
 
 class _Endpoint:

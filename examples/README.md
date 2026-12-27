@@ -12,7 +12,7 @@ No API key is needed. Without one, the panel runs in offline demo mode and says 
 | Example | What it shows | Try this |
 |---|---|---|
 | [01_quickstart.py](01_quickstart.py) | One line adds an assistant to a page | Ask for the highest month, change the region, ask again |
-| [02_sales_dashboard.py](02_sales_dashboard.py) | A full dashboard, read with no annotations | Filter the Orders grid, zoom the chart, hide a series, and ask about them |
+| [02_sales_dashboard.py](02_sales_dashboard.py) | A full dashboard, read with no annotations, and a button that asks about one chart | Filter the Orders grid, zoom the chart, hide a series, and ask about them, or press the button below a chart |
 | [03_large_data.py](03_large_data.py) | 200,000 points inside a 6,000-token budget | Ask for the trend, then open "What the assistant saw" |
 | [04_multi_page.py](04_multi_page.py) | One call covers a multi-page app and sub pages | Move between pages and ask what is on each |
 | [05_existing_layout.py](05_existing_layout.py) | Sharing a page with drawers and hostile CSS | Open the panel and watch the right drawer move over |
@@ -29,6 +29,8 @@ No API key is needed. Without one, the panel runs in offline demo mode and says 
 | [16_decision_room.py](16_decision_room.py) | A team of ADK agents reads a map, charts and tables, recommends a stock transfer, and applies it once the user approves | Ask the first suggestion, read the evidence, press Allow, then Undo |
 | [17_langgraph.py](17_langgraph.py) | Your own LangGraph agent at `/`, and a team at `/team`, with a page action | Ask "Set the Americas target to 580.", press Allow, then Undo |
 | [18_incident_map.py](18_incident_map.py) | The assistant finds the region with the most incidents in a table and zooms the map to it, with `view_actions=True` and no action of its own | Ask "Which region has the most incidents? Show it on the map.", then Undo |
+| [19_saved_conversations.py](19_saved_conversations.py) | Past conversations, saved for each user in a folder or a bucket | Ask a question, restart the server, then press "History" and continue |
+| [20_scratch_pad.py](20_scratch_pad.py) | The assistant builds charts, tables and reports in an area of the page, with values computed from the page | Ask "Plot sales by month", then "Make it a line chart, one line per region" |
 
 ## Why this is useful
 

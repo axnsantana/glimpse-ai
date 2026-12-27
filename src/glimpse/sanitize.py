@@ -184,3 +184,47 @@ def is_allowed_url(url: str, allowed_hosts: Collection[str] = ()) -> bool:
     if parts.scheme.lower() not in ('http', 'https') or not parts.hostname or parts.username or parts.password:
         return False
     return parts.hostname.lower() in {host.lower() for host in allowed_hosts}
+
+
+def check_blocks(blocks: Any, allowed_link_hosts: Collection[str] = ()) -> list[dict[str, Any]]:
+    """Blocks read back from storage, with anything the panel would not have saved left out.
+
+    A saved file can be edited by anyone who can write to the folder, and the list of allowed hosts may have changed
+    since. So links are checked again, and only known shapes with plain text pass. Raises if the shape is wrong.
+    """
+    hosts = {host.lower() for host in allowed_link_hosts}
+
+    def inline(nodes: Any) -> list[dict[str, Any]]:
+        checked: list[dict[str, Any]] = []
+        for node in nodes:
+            kind = node['t']
+            if kind in ('text', 'code', 'note'):
+                checked.append({'t': kind, 'v': str(node['v'])})
+            elif kind in ('b', 'i'):
+                checked.append({'t': kind, 'c': inline(node['c'])})
+            elif kind == 'ref':
+                checked.append({'t': 'ref', 'id': str(node['id'])})
+            elif kind == 'a':
+                if is_allowed_url(str(node['href']), hosts):
+                    checked.append({'t': 'a', 'href': str(node['href']), 'c': inline(node['c'])})
+                else:
+                    checked += inline(node['c'])
+        return checked
+
+    result: list[dict[str, Any]] = []
+    for block in blocks:
+        kind = block['t']
+        if kind == 'code':
+            result.append({'t': 'code', 'lang': str(block.get('lang', '')), 'v': str(block['v'])})
+        elif kind == 'hr':
+            result.append({'t': 'hr'})
+        elif kind in ('ul', 'ol'):
+            result.append({'t': kind, 'items': [inline(item) for item in block['items']]})
+        elif kind == 'table':
+            result.append({'t': 'table', 'head': [inline(cell) for cell in block['head']],
+                           'rows': [[inline(cell) for cell in row] for row in block['rows']]})
+        elif kind == 'h':
+            result.append({'t': 'h', 'level': int(block['level']), 'c': inline(block['c'])})
+        elif kind in ('p', 'quote'):
+            result.append({'t': kind, 'c': inline(block['c'])})
+    return result

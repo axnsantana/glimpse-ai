@@ -191,6 +191,21 @@ def test_probe_reads_a_real_grid_filter_and_sort(page, serve):
     assert [error for error in page.errors if 'Resize must be passed a displayed plot' not in error] == []
 
 
+def test_an_ask_button_opens_the_panel_on_the_right_chart(page, serve):
+    page.goto(serve('02'))
+    page.wait_for_timeout(600)
+    button = page.get_by_role('button', name='Explain the revenue by product')
+    button.click()
+    panel = page.locator('[data-glimpse=panel]')
+    panel.locator('.panel').wait_for()
+    wait_until_idle(page)
+    assert panel.locator('.question').last.inner_text() == 'Explain the revenue by product'
+    answer = panel.locator('.answer').last.inner_text()
+    assert 'Revenue by product' in answer and 'Monthly revenue' not in answer
+    assert button.is_enabled()
+    assert not page.errors
+
+
 def test_probe_reads_real_chart_zoom_and_legend(page, serve):
     page.goto(serve('02'))
     page.wait_for_timeout(600)
@@ -900,4 +915,146 @@ def test_an_answer_can_be_copied_and_rated(page, serve, secure):
     toolbar.get_by_label('Good answer').click()
     playwright_api.expect(received).to_have_text('["up", "Wrong total"]')
     page.locator('[data-glimpse=panel] .panel').screenshot(path='/tmp/toolbar.png')
+    assert not page.errors
+
+
+def test_a_saved_conversation_reopens_on_a_new_server(page, serve, tmp_path, monkeypatch):
+    monkeypatch.setenv('GLIMPSE_HISTORY', str(tmp_path))
+    first = serve('19')
+    page.goto(f'{first}/?user=ana')
+    open_panel(page)
+    assert '210' in ask(page, 'Which city has the most units?')
+    panel = page.locator('[data-glimpse=panel]')
+    panel.locator('header').get_by_text('New chat').click()
+    panel.locator('.empty').wait_for()
+    ask(page, 'What is the average of units?')
+
+    page.goto(f'{serve("19")}/?user=ana')  # Another process: only the files are the same.
+    open_panel(page)
+    history = panel.locator('header').get_by_text('History')
+    history.click()
+    panel.locator('.saved').nth(1).wait_for()
+    assert panel.locator('.saved .title').all_inner_texts() == ['What is the average of units?', 'Which city has the most units?']
+    page.screenshot(path=SHOTS / 'history.png')
+    panel.locator('.reopen').nth(1).click()
+    panel.locator('.answer').wait_for()
+    assert not panel.locator('.history').count() and panel.locator('.asked').is_visible()
+    assert '210' in panel.locator('.answer').inner_text()
+    assert panel.locator('.source').first.is_disabled()
+    ask(page, 'What is the total of units?')
+    assert panel.locator('.asked').count() == 1, 'only the older answer is dated'
+
+    history.click()
+    panel.locator('.saved').nth(1).wait_for()
+    assert panel.locator('.saved').count() == 2
+    panel.locator('.saved .remove').first.click()  # The one on screen, as it changed last.
+    assert panel.locator('.saved').count() == 2, 'the first press only asks'
+    panel.locator('.remove.sure').click()
+    page.wait_for_function("() => document.querySelector('[data-glimpse=panel]').shadowRoot.querySelectorAll('.saved').length === 1")
+    panel.get_by_text('Back').click()
+    assert panel.locator('.turn').count() == 0 and panel.locator('.empty').is_visible()
+
+    page.goto(f'{first}/?user=ben')
+    open_panel(page)
+    history.click()
+    panel.get_by_text('No saved conversations on this page yet.').wait_for()
+    assert not page.errors
+
+
+def test_no_english_is_left_when_every_label_is_replaced(page, serve):
+    """Labels are swapped for «», so any letter still in the panel is a text that labels= cannot reach."""
+    page.goto(serve('tests/e2e/labels_app.py'))
+    panel = page.locator('[data-glimpse=panel]')
+    panel.locator('.panel').wait_for()
+    everything = """() => {
+        const root = document.querySelector('[data-glimpse=panel]').shadowRoot.querySelector('.root');
+        const found = [];
+        const walk = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) {
+            const node = walk.currentNode;
+            // What was sent stays in English, and the browser writes dates in its own language.
+            if ((node.closest ? node : node.parentElement).closest('pre, .when')) continue;
+            const texts = node.nodeType === 3 ? [node.data] : ['title', 'aria-label', 'placeholder'].map((name) => node.getAttribute(name));
+            for (const text of texts) if (/[a-z]{2}/i.test(text || '')) found.push(text);
+        }
+        return found;
+    }"""
+    assert page.evaluate(everything) == []
+
+    box = panel.locator('form textarea')
+    box.fill('5')
+    box.press('Enter')
+    panel.locator('.approval').wait_for()
+    # An element's id and a link's host are data.
+    data = ('input-4', '«example.com»')
+
+    def english() -> list[str]:
+        return [text for text in page.evaluate(everything) if not any(part in text for part in data)]
+
+    assert english() == []
+    panel.locator('.approve').click()
+    panel.locator('.toolbar').wait_for()
+    panel.locator('.tool.down').click()
+    panel.locator('.comment').wait_for()
+    panel.locator('summary').click()
+    panel.locator('.inspection pre').last.wait_for()
+    assert english() == []
+    assert panel.locator('.answer .note').count() == 2
+
+    panel.locator('.follow-up').click()
+    panel.locator('.error').wait_for()
+    assert english() == []
+
+    panel.locator('header .icon').first.click()
+    panel.locator('.saved').wait_for()
+    panel.locator('.saved .remove').click()
+    assert panel.locator('.remove.sure').count() == 1
+    assert english() == []
+    assert not page.errors
+
+
+def test_the_scratch_pad_draws_changes_and_undoes(page, serve):
+    page.goto(serve('20'))
+    panel = page.locator('[data-glimpse=panel]')
+    ask(page, 'Plot sales by month')
+    chart = page.locator('.nicegui-echart')
+    chart.locator('canvas').first.wait_for()  # On another tab, which opened by itself.
+    options = """(element) => { const o = getElement(element).chart.getOption(); return o.series.map((s) => [s.type, s.name]) }"""
+    assert chart.evaluate(options) == [['bar', 'Amount (sum)']]
+    caption = page.get_by_text('By the assistant, from')
+    assert 'from Orders.' in caption.inner_text() and '2026' in caption.inner_text()
+    ask(page, 'Make it a line chart, one line per region')
+    page.wait_for_function("() => document.querySelectorAll('.nicegui-echart canvas').length === 1")
+    assert [kind for kind, _ in chart.evaluate(options)] == ['line'] * 3
+    ask(page, 'Show the top 5 customers')
+    page.get_by_text('Showing 5 of 8.').wait_for()
+    page.wait_for_timeout(1200)  # The charts finish their animation.
+    page.screenshot(path=SHOTS / 'scratch-pad.png')
+
+    panel.locator('.undo:enabled').nth(1).click()
+    page.wait_for_function("""() => { const e = document.querySelector('.nicegui-echart');
+        const c = e && getElement(e)?.chart; return c && c.getOption().series[0].type === 'bar'; }""")
+    page.get_by_role('button', name='Remove: Sales by month').click()
+    chart.wait_for(state='detached')
+    page.get_by_role('button', name='Clear').click()
+    page.get_by_text('Ask the assistant for a chart').wait_for()
+    assert not page.errors
+
+
+def test_nothing_on_the_scratch_pad_runs(page, serve):
+    asked = []
+    page.on('request', lambda request: asked.append(request.url))
+    page.goto(serve('tests/e2e/scratch_pad_app.py'))
+    ask(page, 'Go')
+    pad = page.locator('.pad')
+    pad.get_by_text('Heading').wait_for()
+    pad.locator('canvas').nth(2).wait_for()
+    for index in range(3):  # Tooltips too.
+        box = pad.locator('canvas').nth(index)
+        box.scroll_into_view_if_needed()
+        box.hover()
+        page.wait_for_timeout(150)
+    assert page.evaluate('() => window.hacked') is None
+    assert pad.locator('img, script, iframe, a').count() == 0
+    assert not [url for url in asked if 'evil' in url or url.endswith('/x')]
     assert not page.errors

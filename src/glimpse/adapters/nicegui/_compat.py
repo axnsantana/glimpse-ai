@@ -9,6 +9,7 @@ here shows up as a test failure, not as an assistant that silently sees less.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -45,12 +46,15 @@ def class_names(element: Element) -> list[str]:
 
 def page_url(client: Any) -> str:
     """The path only. Query strings often hold tokens and identifiers."""
-    router = getattr(client, 'sub_pages_router', None)
+    return re.split(r'[?#]', page_key(client), maxsplit=1)[0] or '/'
+
+
+def page_key(client: Any) -> str:
+    """The path with its query, to tell pages apart in this server's memory. Never send or save it."""
     base = client.page.path
-    current = getattr(router, 'current_path', None)
-    if current and base != current and '{' in base:
-        return base.split('{')[0].rstrip('/') + current
-    return current if current and base == '/' else base
+    current = getattr(getattr(client, 'sub_pages_router', None), 'current_path', None)
+    # The router has the whole path, such as /customer/7 on the page "/customer/{id}". Without a request it says "/".
+    return base if not current or (current == '/' and '{' not in base) else current
 
 
 def tab_storage(element: Element) -> Any:

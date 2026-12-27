@@ -12,6 +12,7 @@ import inspect
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 from .images import ToolResult
@@ -96,6 +97,39 @@ def _check_value(name: str, value: Any, schema: dict[str, Any]) -> None:
             _check_value(name, item, schema['items'])
 
 
+def find_column(table: TableData, name: str) -> str:
+    for column in table.columns:
+        if name in (column, table.label(column)):
+            return column
+    lowered = name.lower()
+    for column in table.columns:
+        if lowered in (column.lower(), table.label(column).lower()):
+            return column
+    raise ToolInputError(f'No column named {name}. Columns: {", ".join(table.columns)}')
+
+
+def filter_rows(table: TableData, filters: Any) -> list[dict[str, Any]]:
+    rows = table.rows
+    for condition in filters or ():
+        if not isinstance(condition, dict) or not isinstance(condition.get('column'), str):
+            raise ToolInputError('Each filter needs a column, an op and a value.')
+        test = _condition_test(condition)
+        column = find_column(table, condition['column'])
+        rows = [row for row in rows if test(row.get(column))]
+    return rows
+
+
+FILTERS_SCHEMA = MappingProxyType({
+    'type': 'array',
+    'description': 'Conditions a row must all meet. Text comparisons ignore case.',
+    'items': {'type': 'object', 'properties': {
+        'column': {'type': 'string'},
+        'op': {'type': 'string', 'enum': list(FILTER_OPS)},
+        'value': {'type': ['string', 'number']},
+    }, 'required': ['column', 'op', 'value']},
+})
+
+
 def page_tools(page: PageContext) -> list[Tool]:
     def table_of(arguments: dict[str, Any]) -> tuple[str, TableData]:
         element = page.element(arguments['element_id'])
@@ -106,31 +140,11 @@ def page_tools(page: PageContext) -> list[Tool]:
         element.table.apply_view()
         return element.id, element.table
 
-    def column_of(table: TableData, name: str) -> str:
-        for column in table.columns:
-            if name in (column, table.label(column)):
-                return column
-        lowered = name.lower()
-        for column in table.columns:
-            if lowered in (column.lower(), table.label(column).lower()):
-                return column
-        raise ToolInputError(f'No column named {name}. Columns: {", ".join(table.columns)}')
-
-    def filtered_rows(table: TableData, arguments: dict[str, Any]) -> list[dict[str, Any]]:
-        rows = table.rows
-        for condition in arguments.get('filters', ()):
-            if not isinstance(condition, dict) or not isinstance(condition.get('column'), str):
-                raise ToolInputError('Each filter needs a column, an op and a value.')
-            test = _condition_test(condition)
-            column = column_of(table, condition['column'])
-            rows = [row for row in rows if test(row.get(column))]
-        return rows
-
     def get_rows(arguments: dict[str, Any]) -> str:
         element_id, table = table_of(arguments)
-        rows = filtered_rows(table, arguments)
+        rows = filter_rows(table, arguments.get('filters', ()))
         if 'sort_by' in arguments:
-            column = column_of(table, arguments['sort_by'])
+            column = find_column(table, arguments['sort_by'])
             from .page import _sort_key
 
             rows = sorted(rows, key=lambda row: _sort_key(row.get(column)), reverse=arguments.get('descending', False))
@@ -146,13 +160,13 @@ def page_tools(page: PageContext) -> list[Tool]:
 
     def aggregate_rows(arguments: dict[str, Any]) -> str:
         element_id, table = table_of(arguments)
-        column = column_of(table, arguments['column'])
+        column = find_column(table, arguments['column'])
         operation = arguments['operation']
-        rows = filtered_rows(table, arguments)
+        rows = filter_rows(table, arguments.get('filters', ()))
         if 'group_by' not in arguments:
             return json.dumps({'element_id': element_id, 'column': column, 'operation': operation, 'matching_rows': len(rows),
                                'result': _aggregate(rows, column, operation)}, default=str)
-        group_by = column_of(table, arguments['group_by'])
+        group_by = find_column(table, arguments['group_by'])
         groups: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
             groups.setdefault(str(row.get(group_by)), []).append(row)
@@ -189,15 +203,7 @@ def page_tools(page: PageContext) -> list[Tool]:
         }, default=str)
 
     element_id = {'type': 'string', 'description': 'The element ID from the page state, for example table-12.'}
-    filters = {
-        'type': 'array',
-        'description': 'Conditions a row must all meet. Text comparisons ignore case.',
-        'items': {'type': 'object', 'properties': {
-            'column': {'type': 'string'},
-            'op': {'type': 'string', 'enum': list(FILTER_OPS)},
-            'value': {'type': ['string', 'number']},
-        }, 'required': ['column', 'op', 'value']},
-    }
+    filters = dict(FILTERS_SCHEMA)
     return [
         Tool(
             'get_rows',

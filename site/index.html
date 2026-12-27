@@ -370,7 +370,10 @@ glimpse.attach(<span class="hl">engine=my_engine</span>)</pre>
     <dt>Your agents</dt><dd><code>mcp=True</code> lets Claude Code, Claude Desktop or Cursor use a tab the user paired from the panel, with the same tools, approval cards and Undo. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/mcp.md">Agents through MCP</a></dd>
     <dt>Telemetry</dt><dd><code>telemetry=True</code> sends one OpenTelemetry trace per question, plus metrics for tokens, cost and durations, with no page text unless you ask for it. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/observability.md">Observability</a></dd>
     <dt>Feedback</dt><dd><code>on_feedback=</code> adds thumbs up and down under each answer, with a comment, and hands them to your function.</dd>
-    <dt>History</dt><dd><code>keep_history=True</code> keeps the conversation when the user reloads the page in the same browser tab.</dd>
+    <dt>Scratch pad</dt><dd><code>scratch_pad=</code> gives the assistant an area of your page for charts, tables and reports, with values computed from the page.</dd>
+    <dt>Ask about this</dt><dd><code>glimpse.ask_button(chart, 'Explain this chart')</code> puts a question next to any element of the page.</dd>
+    <dt>Your language</dt><dd><code>labels=</code> replaces every text of the panel, for everyone or by user.</dd>
+    <dt>History</dt><dd><code>keep_history=True</code> keeps the conversation when the user reloads the page in the same browser tab. <code>history=</code> saves conversations in a folder or a bucket, so that users can reopen them later.</dd>
   </dl>
 </section>
 
@@ -396,6 +399,8 @@ glimpse.attach(<span class="hl">engine=my_engine</span>)</pre>
     <li><span class="n">16</span><div><a href="https://github.com/axnsantana/glimpse-ai/blob/main/examples/16_decision_room.py">Decision room</a><span class="d">A team of ADK agents reads a map, charts and tables, and applies a decision once the user approves</span></div></li>
     <li><span class="n">17</span><div><a href="https://github.com/axnsantana/glimpse-ai/blob/main/examples/17_langgraph.py">LangGraph</a><span class="d">Your own LangGraph agent, and a team of them, on a page they can read and change</span></div></li>
     <li><span class="n">18</span><div><a href="https://github.com/axnsantana/glimpse-ai/blob/main/examples/18_incident_map.py">Incident map</a><span class="d">The assistant finds the region with the most incidents and zooms the map to it</span></div></li>
+    <li><span class="n">19</span><div><a href="https://github.com/axnsantana/glimpse-ai/blob/main/examples/19_saved_conversations.py">Saved conversations</a><span class="d">Users reopen and continue past conversations after a restart, from a folder or a bucket.</span></div></li>
+    <li><span class="n">20</span><div><a href="https://github.com/axnsantana/glimpse-ai/blob/main/examples/20_scratch_pad.py">Scratch pad</a><span class="d">The assistant builds charts, tables and reports in an area of the page, with values computed from the page.</span></div></li>
   </ol>
 </section>
 

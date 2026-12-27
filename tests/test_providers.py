@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from glimpse import ChatSession, DirectEngine, ElementSnapshot, GlimpseConfig, PageContext, TableData
+from glimpse import ChatSession, DirectEngine, ElementSnapshot, GlimpseConfig, PageContext, Pricing, TableData
 
 pytest.importorskip('anthropic')
 pytest.importorskip('openai')
@@ -154,7 +154,7 @@ async def test_anthropic_full_tool_round_trip(anthropic_env):
     assert all(tool['eager_input_streaming'] for tool in first['tools'])
     assert {tool['name'] for tool in first['tools']} == {'get_rows', 'aggregate_rows', 'get_series', 'get_element'}
     # Untrusted page data stays out of the system prompt.
-    assert '<page_state>\n' not in first['system']
+    assert '<page_state>\n' not in first['system'][0]['text']
     assert '<page_state>' in first['messages'][-1]['content'] and 'What is the total?' in first['messages'][-1]['content']
 
     # The assistant turn goes back whole, thinking included, then one user message with all results.
@@ -165,6 +165,44 @@ async def test_anthropic_full_tool_round_trip(anthropic_env):
     assert results['content'][0]['type'] == 'tool_result' and results['content'][0]['tool_use_id'] == 'toolu_1'
     assert '"result": 30' in results['content'][0]['content']
     assert second['messages'][:-2] == first['messages'], 'the prefix must not change within a turn'
+
+
+def with_cache(events: list[str], read: int, write: int) -> list[str]:
+    return [event.replace('"input_tokens": 50', f'"input_tokens": 50, "cache_read_input_tokens": {read}, '
+                          f'"cache_creation_input_tokens": {write}') for event in events]
+
+
+async def test_claude_caches_the_instructions_and_counts_them_at_their_price(anthropic_env):
+    fake = anthropic_env
+    fake.responses = [(200, with_cache(anthropic_stream([TOOL_CALL], 'tool_use'), 0, 1000)),
+                      (200, with_cache(anthropic_stream([{'type': 'text', 'text': '30'}]), 1000, 0))]
+    turn, _ = await answer(DirectEngine('anthropic:claude-opus-5-5'))
+    for request in fake.requests:
+        assert request['system'][0]['cache_control'] == {'type': 'ephemeral'}
+        assert 'cache_control' not in json.dumps(request['messages']), 'the page is not stored by default'
+    assert fake.requests[0]['system'] == fake.requests[1]['system'] and fake.requests[0]['tools'] == fake.requests[1]['tools']
+    usage = turn.usage
+    assert (usage.input_tokens, usage.cache_read_tokens, usage.cache_write_tokens) == (2100, 1000, 1000)
+    assert Pricing(input=4, output=0).cost(usage) == pytest.approx((100 * 4 + 1000 * 0.4 + 1000 * 5) / 1e6)
+    assert Pricing(input=4, cache_read=0.2, cache_write=5).cost(usage) == pytest.approx((400 + 200 + 5000) / 1e6)
+
+
+async def test_the_conversation_can_be_cached_too_or_nothing(anthropic_env):
+    fake = anthropic_env
+    rounds = [(200, anthropic_stream([TOOL_CALL], 'tool_use')), (200, anthropic_stream([{'type': 'text', 'text': '30'}]))]
+    fake.responses = [*rounds]
+    await answer(DirectEngine('anthropic:claude-opus-5-5', prompt_cache='conversation'))
+    first, second = fake.requests
+    assert first['messages'][-1]['content'][0]['cache_control'] and second['messages'][-1]['content'][-1]['cache_control']
+    # One mark in the messages at a time, because Claude takes four in all.
+    assert json.dumps(second['messages']).count('cache_control') == 1
+    assert second['messages'][0]['content'] == first['messages'][0]['content'][0]['text'], 'the stored text is the same'
+
+    fake.responses = [rounds[1]]
+    await answer(DirectEngine('anthropic:claude-opus-5-5', prompt_cache=None))
+    assert 'cache_control' not in json.dumps(fake.requests[-1])
+    with pytest.raises(ValueError, match='prompt_cache'):
+        DirectEngine(prompt_cache='all')
 
 
 async def test_anthropic_later_questions_send_text_only_history(anthropic_env):
@@ -211,6 +249,7 @@ async def test_anthropic_proxy_gets_no_first_party_only_fields(provider, monkeyp
     request = fake.requests[0]
     assert 'fallbacks' not in request
     assert not any('eager_input_streaming' in tool for tool in request['tools'])
+    assert 'cache_control' not in json.dumps(request)
 
 
 @pytest.mark.parametrize('status, expected', [
@@ -384,6 +423,7 @@ async def test_claude_on_vertex_uses_the_project_region_and_no_api_key(provider,
     assert 'fallbacks' not in first, 'server-side fallback is a first-party API feature only'
     assert 'server-side-fallback' not in fake.headers[0].get('anthropic-beta', '')
     assert fake.requests[1]['messages'][-1]['content'][0]['type'] == 'tool_result'
+    assert first['system'][0]['cache_control'] == {'type': 'ephemeral'}
 
 
 async def test_vertex_project_and_location_come_from_the_environment(provider, monkeypatch, google_credentials):

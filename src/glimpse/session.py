@@ -21,7 +21,16 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import telemetry
-from .actions import Action, ActionError, ActionRecord, Undoable, convert_arguments
+from .actions import (
+    BUILTIN_VIEW_ACTIONS,
+    SCRATCH_PAD_ACTIONS,
+    Action,
+    ActionError,
+    ActionRecord,
+    Undoable,
+    _show,
+    convert_arguments,
+)
 from .builder import _redact_page, prepare_request, resolve_budget
 from .config import GlimpseConfig
 from .engine import Engine, EngineError, Message, system_prompt_of
@@ -39,8 +48,9 @@ from .events import (
 from .feedback import MAX_COMMENT_CHARS, RATINGS, Feedback
 from .followups import DEFAULT_FOLLOW_UPS, FOLLOW_UPS_EVENT, clean_follow_ups, split_follow_ups
 from .images import Image, ImageError
+from .labels import ENGLISH, Labels
 from .page import ElementSnapshot, PageContext
-from .sanitize import render_safe
+from .sanitize import check_blocks, render_safe
 from .telemetry import SessionTelemetry, TurnTrace
 from .tools import READ_TOOL_NAMES, Tool, ToolInputError, look_at_tool
 
@@ -57,6 +67,21 @@ NOT_VISUAL_KINDS = frozenset({'audio'})
 SAVED_STATE_VERSION = 1
 """The shape of ChatSession.saved(). restore() ignores any other version."""
 """Unreadable widgets that an image would not help with."""
+
+
+FINAL_STATUSES = ('done', 'stopped', 'error')
+MAX_ABOUT = 20
+"""Element ids named in one question about a card or a row."""
+
+
+def _about_note(ids: list[str]) -> str:
+    """Tells the model which element an ask_button() question means. Only ids: a label is text from the page."""
+    if not ids:
+        return ('(The user pressed a button on one element of the page, but that element is not in the page state. '
+                'Say that you cannot read it, and do not answer about another one.)')
+    named = ', '.join(ids[:MAX_ABOUT])
+    return (f'(The user pressed a button on this part of the page: {named}. Answer about it, and not about similar '
+            'ones. Do not mention the id.)')
 
 
 @dataclass
@@ -98,6 +123,8 @@ class Turn:
     agent: bool = False
     """An outside agent's work through glimpse[mcp], not a question typed in the panel. Its text lists what the
     agent did, written by Glimpse, never by the agent."""
+    asked_at: float = 0.0
+    """When the user asked. A restored answer shows it, as its numbers may be old."""
     restored: bool = False
     """Shown again after a page reload. The page it read is gone, so its sources only name what it used."""
     restored_sources: list[dict[str, Any]] = field(default_factory=list)
@@ -110,6 +137,10 @@ class Turn:
     feedback: Feedback | None = None
     """What the user said about this answer, once on_feedback has it."""
     feedback_failed: bool = False
+    about: Callable[[PageContext], list[str]] | None = field(default=None, repr=False)
+    """Finds the ids of the elements the question is about, for one asked with ask_button()."""
+    labels: Labels = field(default=ENGLISH, repr=False)
+    """The panel's texts. Everything else in a turn stays in English, and view() swaps what Glimpse wrote."""
 
     def sources(self) -> list[dict[str, str]]:
         """Elements this answer used: those it cited, then those its tools read (UI-7)."""
@@ -133,28 +164,37 @@ class Turn:
         """Everything the browser needs to draw this turn. Holds no raw model output."""
         return {
             'id': self.id,
-            'question': self.question,
+            'question': self.labels.say(self.question) if self.agent else self.question,
             'status': self.status,
-            'progress': self.progress,
-            'blocks': self.blocks,
+            'progress': self.labels.say(self.progress),
+            'blocks': self.labels.blocks(self.blocks),
             'sources': self.sources(),
-            'notices': self.notices,
-            'error': self.error,
+            'notices': [self.labels.say(notice) for notice in self.notices],
+            'error': self.labels.say(self.error),
             'tokens': self.page.report.used if self.page else None,
             'budget': self.page.report.budget if self.page else None,
-            'approval': self.approval,
+            'approval': self.approval and self._shown_approval(self.approval),
             'agent': self.agent,
             'restored': self.restored,
+            'asked_at': self.asked_at,
             'follow_ups': self.follow_ups if self.status == 'done' else [],
             'rateable': self.rateable,
             'feedback': {'rating': self.feedback.rating if self.feedback else '',
                          'comment': self.feedback.comment if self.feedback else '', 'failed': self.feedback_failed},
             'actions': self.restored_actions or [
-                {'label': record.label, 'status': record.status, 'level': record.level,
-                 'arguments': [[name, value] for name, value in _shown_arguments(record)],
+                {'label': self._action_label(record.name, record.label), 'status': record.status, 'level': record.level,
+                 'arguments': [[name, value] for name, value in _shown_arguments(record, self.labels)],
                  'undoable': record.undoable}
                 for record in self.actions],
         }
+
+    def _action_label(self, name: str, label: str) -> str:
+        return self.labels.action(label) if name in (*BUILTIN_VIEW_ACTIONS, *SCRATCH_PAD_ACTIONS) else label
+
+    def _shown_approval(self, approval: dict[str, Any]) -> dict[str, Any]:
+        shown = {key: value for key, value in approval.items() if key != 'name'}
+        shown['label'] = self._action_label(approval['name'], approval['label'])
+        return shown
 
     def inspection(self, *, full: bool = False, system_prompt: str = '') -> dict[str, Any]:
         """What the assistant saw for this answer (UI-6)."""
@@ -167,11 +207,11 @@ class Turn:
             'page': self.page.rendered,
             'notes': self.page.notes,
             'parts': [
-                ['Page', report.page_tokens],
-                ['History', report.history_tokens],
-                ['Question', report.question_tokens],
-                ['Developer context', report.context_tokens],
-                ['System prompt and tools', report.system_tokens],
+                [self.labels.get('part_page'), report.page_tokens],
+                [self.labels.get('part_history'), report.history_tokens],
+                [self.labels.get('part_question'), report.question_tokens],
+                [self.labels.get('part_context'), report.context_tokens],
+                [self.labels.get('part_system'), report.system_tokens],
             ],
             'tokens': report.used,
             'budget': report.budget,
@@ -207,17 +247,32 @@ def _result_text(result: Any) -> str:
     return text[:MAX_RESULT_CHARS] or 'Done.'
 
 
-def _shown_arguments(record: ActionRecord) -> list[tuple[str, str]]:
-    from .actions import _show
+def _shown_arguments(record: ActionRecord, labels: Labels) -> list[tuple[str, str]]:
+    if record.name in SCRATCH_PAD_ACTIONS:
+        # The item on the pad says the rest.
+        return [(labels.argument(name), _shown_value(record.arguments[name], labels)) for name in ('title', 'item_id')
+                if name in record.arguments]
+    builtin = record.name in BUILTIN_VIEW_ACTIONS
+    return [(labels.argument(name) if builtin else name.replace('_', ' '), _shown_value(value, labels))
+            for name, value in record.arguments.items()]
 
-    return [(name.replace('_', ' '), _show(value)) for name, value in record.arguments.items()]
+
+def _approval_arguments(action: Action, arguments: dict[str, Any], labels: Labels) -> list[list[str]]:
+    builtin = action.name in BUILTIN_VIEW_ACTIONS
+    properties = action.parameters.get('properties', {})
+    return [[labels.argument(name) if builtin else properties[name].get('title', name), _shown_value(value, labels)]
+            for name, value in arguments.items() if name in properties]
+
+
+def _shown_value(value: Any, labels: Labels) -> str:
+    return labels.get('yes' if value else 'no') if isinstance(value, bool) else _show(value)
 
 
 def _usage_dict(usage: Usage | None) -> dict[str, Any] | None:
     if usage is None:
         return None
     return {'input': usage.input_tokens, 'output': usage.output_tokens, 'model': usage.model, 'cost': usage.cost,
-            'estimated': usage.estimated}
+            'cached': usage.cache_read_tokens, 'estimated': usage.estimated}
 
 
 class ChatSession:
@@ -264,12 +319,15 @@ class ChatSession:
     def running(self) -> bool:
         return self._task is not None and not self._task.done()
 
-    def ask(self, question: str) -> asyncio.Task | None:
-        """Start answering. Returns None if an answer is already running or the question is empty."""
+    def ask(self, question: str, *, about: Callable[[PageContext], list[str]] | None = None) -> asyncio.Task | None:
+        """Start answering. Returns None if an answer is already running or the question is empty.
+
+        :param about: finds the ids of the elements the question is about, once the page is read
+        """
         question = question.strip()
         if not question or self.running:
             return None
-        turn = Turn(id=self._next_id(), question=question)
+        turn = Turn(id=self._next_id(), question=question, about=about, asked_at=time.time(), labels=self.config.labels)
         self.turns.append(turn)
         limit = self._limit_reached()
         if limit:
@@ -304,13 +362,17 @@ class ChatSession:
             except Exception:
                 log.exception('Glimpse could not save the conversation')
 
-    def saved(self, max_turns: int | None = None) -> dict[str, Any]:
+    def saved(self, max_turns: int | None = None, *, for_storage: bool = False) -> dict[str, Any]:
         """The finished conversation as plain JSON values, to show again after a page reload (#15).
 
         Holds what the panel showed and the history as text, never the page snapshot, images or Undo functions.
         Session totals are kept too, so a reload does not reset max_session_tokens or max_session_cost.
+
+        :param for_storage: for a copy that leaves memory. The question and the texts beside the answer go through
+            redact=, as the model's own words and the history already did, and the session totals stay out
         """
-        turns = [turn for turn in self.turns if turn.status in ('done', 'stopped', 'error')]
+        redact = self.config.redact if for_storage and self.config.redact else lambda text: text
+        turns = [turn for turn in self.turns if turn.status in FINAL_STATUSES]
         history = self.history
         if max_turns is not None:
             turns = turns[-max_turns:] if max_turns else []
@@ -319,16 +381,37 @@ class ChatSession:
         for turn in turns:
             view = turn.view()
             shown.append({
-                'id': turn.id, 'question': turn.question, 'status': turn.status, 'blocks': view['blocks'],
+                'id': turn.id, 'question': redact(turn.question), 'status': turn.status, 'at': turn.asked_at,
+                'blocks': view['blocks'],
                 'notices': view['notices'], 'error': turn.error, 'agent': turn.agent,
-                'sources': [{'id': source['id'], 'label': source['label'], 'kind': source['kind']}
+                'sources': [{'id': source['id'], 'label': redact(source['label']), 'kind': source['kind']}
                             for source in view['sources']],
-                'actions': [{**action, 'undoable': False} for action in view['actions']],
+                'actions': [{**action, 'label': redact(action['label']), 'undoable': False,
+                             'arguments': [[name, redact(value)] for name, value in action['arguments']]}
+                            for action in view['actions']],
                 'follow_ups': view['follow_ups'],
             })
-        return {'version': SAVED_STATE_VERSION, 'turns': shown,
-                'history': [[message.role, message.content] for message in history],
-                'total_tokens': self.total_tokens, 'total_cost': self.total_cost}
+        state = {'version': SAVED_STATE_VERSION, 'turns': shown,
+                 'history': [[message.role, message.content] for message in history]}
+        if not for_storage:
+            state |= {'total_tokens': self.total_tokens, 'total_cost': self.total_cost}
+        return state
+
+    def open(self, state: Any, saved_at: str) -> list[Turn]:
+        """Show a saved conversation in place of this one, and go on from it. Returns the turns to show.
+
+        :param saved_at: when it was last saved, for the model: its earlier answers describe the page as it was then
+        """
+        self.cancel()
+        self.turns = []
+        self.history = []
+        turns = self.restore(state)
+        if self.history and self.history[-1].role == 'assistant':
+            last = self.history[-1]
+            note = (f'[The conversation up to here is from {saved_at}. Its answers describe the page as it was then, so '
+                    'take current values from the page state.]')
+            self.history[-1] = Message('assistant', f'{last.content}\n{note}')
+        return turns
 
     def restore(self, state: Any) -> list[Turn]:
         """Take back a conversation from saved(). Anything malformed is skipped. Returns the turns to show."""
@@ -338,8 +421,11 @@ class ChatSession:
         for item in state.get('turns') or []:
             try:
                 turn = Turn(id=int(item['id']), question=str(item['question']), status=str(item['status']),
-                            progress='', blocks=list(item['blocks']), notices=[str(n) for n in item['notices']],
+                            progress='', blocks=check_blocks(item['blocks'], self.config.allowed_link_hosts),
+                            notices=[str(n) for n in item['notices']],
                             error=str(item['error']), agent=bool(item['agent']), restored=True,
+                            asked_at=float(item.get('at') or 0),
+                            labels=self.config.labels,
                             restored_sources=[{'id': str(s['id']), 'label': str(s['label']), 'kind': str(s['kind']),
                                                'dom': '', 'reveal': False} for s in item['sources']])
                 turn.restored_actions = [
@@ -393,9 +479,11 @@ class ChatSession:
                 turn.status, turn.error = 'error', 'The assistant could not answer. The details are in the server log.'
                 error_type = type(error).__qualname__
             turn.progress = ''
-            self._render(turn, force=True)
-            self._remember(turn)
-            self._changed()
+            # After "New chat" or another conversation was opened, this answer belongs to neither.
+            if any(shown is turn for shown in self.turns):
+                self._render(turn, force=True)
+                self._remember(turn)
+                self._changed()
             if trace is not None:
                 trace.error_type = error_type
                 trace.finish(turn)
@@ -418,9 +506,13 @@ class ChatSession:
         page.actions = self._action_tools(turn, page)
         page.follow_ups = max(self.config.follow_ups, 0)
         self._offer_screenshots(turn, page)
+        question = turn.question
+        if turn.about is not None:
+            page.about = turn.about(page)
+            question = f'{question}\n\n{_about_note(page.about)}'
         overhead = getattr(self.engine, 'overhead_text', None)
         messages, page = await asyncio.to_thread(
-            prepare_request, page, list(self.history), turn.question, self.config,
+            prepare_request, page, list(self.history), question, self.config,
             overhead_text=overhead(page) if overhead else '',
             reserved_tokens=getattr(self.engine, 'reserved_tokens', 0),
         )
@@ -450,7 +542,7 @@ class ChatSession:
                     turn.before_tools.append(split_follow_ups(turn.text)[0].strip())
                 turn.text, turn.status = '', 'thinking'
                 name = event.tool_call_name
-                turn.progress = f'{"Reading more of the page" if name in READ_TOOL_NAMES else "Working"} ({name})'
+                turn.progress = f'Reading more of the page ({name})' if name in READ_TOOL_NAMES else f'Working ({name})'
                 self._render(turn, force=True)
             elif isinstance(event, ToolCallResult):
                 pass
@@ -761,8 +853,11 @@ class ChatSession:
             approval_id = secrets.token_urlsafe(12)
             future: asyncio.Future = asyncio.get_running_loop().create_future()
             self._approval = (approval_id, future)
-            turn.approval = {'id': approval_id, 'label': action.label, 'description': action.description,
-                             'level': action.level, 'arguments': [list(pair) for pair in action.summary(arguments)]}
+            labels = self.config.labels
+            # A built-in action's own description is written for the model.
+            details = labels.get('action_set_control_details') if action.name == 'set_control' else action.description
+            turn.approval = {'id': approval_id, 'name': action.name, 'label': action.label, 'description': details,
+                             'level': action.level, 'arguments': _approval_arguments(action, arguments, labels)}
             previous = turn.progress
             turn.progress = 'Waiting for your approval'
             self._render(turn, force=True)
@@ -869,7 +964,8 @@ class ChatSession:
         """The turn that shows the agent's work, started anew once the user has asked something since."""
         if self.turns and self.turns[-1].agent:
             return self.turns[-1]
-        turn = Turn(id=self._next_id(), question=AGENT_QUESTION, status='done', progress='', agent=True)
+        turn = Turn(id=self._next_id(), question=AGENT_QUESTION, status='done', progress='', agent=True,
+                    labels=self.config.labels)
         self.turns.append(turn)
         self._render(turn, force=True)
         return turn
@@ -897,7 +993,7 @@ class ChatSession:
 
     def agent_note(self, turn: Turn, text: str) -> None:
         """Add a line to what the panel shows the agent did. The text comes from Glimpse, never from the agent."""
-        lines = [*turn.text.splitlines(), f'- {text}']
+        lines = [*turn.text.splitlines(), f'- {self.config.labels.say(text)}']
         turn.text = '\n'.join(lines[-AGENT_NOTES:]) + '\n'
         self._render(turn, force=True)
         self._changed()

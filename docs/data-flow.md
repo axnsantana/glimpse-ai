@@ -45,6 +45,8 @@ Glimpse has no hosted service, and sends nothing to telemetry unless you pass `t
 
 **Other tracing libraries can copy page data.** Glimpse controls only its own spans, but other libraries in your app may record model requests, and the page state is part of each request. Google ADK traces every run whenever your app sets up OpenTelemetry, for example Cloud Trace on Cloud Run. By default its spans hold only names, ids and token counts, and a test checks that no page text reaches them. With `telemetry=` on, Glimpse sets ADK's content capture for each question to match its own `content=`. Setting `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` changes that, for ADK and for the official OpenAI and Google GenAI instrumentations: they then record the page state, the question and the answer. LangSmith records whole model requests when an app turns it on, for example with `LANGSMITH_TRACING=true`, so Glimpse turns it off for the questions it runs through a LangGraph graph, and a test checks that. `LangGraphEngine(graph, langsmith=True)` turns it back on. A tracer you attach to the graph yourself, as a callback, still runs. OpenLLMetry's provider instrumentations record content unless `TRACELOOP_TRACE_CONTENT=false`. Turn content capture on only where your traces may hold the data your pages show.
 
+With [`history=`](history.md), the questions and answers are also written to the folder, bucket or store you name, after each answer. Nothing is written without it.
+
 ## What is sent for each question
 
 - **System prompt:** static instructions, with no page data in it

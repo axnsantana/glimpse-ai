@@ -20,6 +20,10 @@ class Usage:
     model: str = ''
     cost: float | None = None
     estimated: bool = False
+    cache_read_tokens: int = 0
+    """The part of input_tokens the provider read from its prompt cache, at a lower price."""
+    cache_write_tokens: int = 0
+    """The part of input_tokens the provider stored in its prompt cache, at a higher price."""
 
     @property
     def total_tokens(self) -> int:

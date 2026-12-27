@@ -27,6 +27,10 @@ BUILTIN_VIEW_ACTIONS = ('filter_table', 'sort_table', 'clear_table_filters', 'zo
                         'zoom_map', 'open_section', 'search_table', 'set_control')
 """The built-in actions an adapter offers with view_actions=True. The NiceGUI adapter builds them per page. All run
 without asking, except set_control on a control the developer has not marked as changing only the view."""
+SCRATCH_PAD_ACTIONS = ('pad_chart', 'pad_table', 'pad_text', 'pad_remove')
+"""Built-in actions for the scratch pad, offered when the page has one."""
+MAX_DESCRIBED = 200
+"""Characters of one argument in the conversation history."""
 Level = Literal['view', 'change', 'consequential']
 
 _SCALARS = MappingProxyType({
@@ -112,7 +116,7 @@ class ActionRecord:
 
     def describe(self) -> str:
         """One line for the conversation history, so later answers know what was done."""
-        arguments = ', '.join(f'{name}={_show(value)}' for name, value in self.arguments.items())
+        arguments = ', '.join(f'{name}={_cut(_show(value))}' for name, value in self.arguments.items())
         outcome = {'done': 'done', 'undone': 'undone by the user', 'declined': 'declined by the user',
                    'expired': 'not approved in time',
                    'failed': 'failed', 'unavailable': 'not available', 'limit': 'not run, too many actions'}
@@ -247,6 +251,10 @@ def convert_arguments(action: Action, arguments: dict[str, Any]) -> dict[str, An
         elif hint is float and isinstance(value, int):
             converted[name] = float(value)
     return converted
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= MAX_DESCRIBED else f'{text[:MAX_DESCRIBED]}…'
 
 
 def _show(value: Any) -> str:

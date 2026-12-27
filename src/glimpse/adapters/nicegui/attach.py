@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import fnmatch
 import logging
-from collections.abc import Callable, Collection
+import os
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from nicegui import app, ui
 from nicegui.client import Client
+from nicegui.element import Element
 
 from ...actions import Action, ActionRecord
 from ...builder import check_budget, resolve_budget
@@ -17,12 +19,15 @@ from ...engines import resolve_engine
 from ...events import Usage
 from ...feedback import Feedback
 from ...followups import DEFAULT_FOLLOW_UPS
+from ...history import FileHistory, HistoryStore, SavedHistory
+from ...labels import Labels
 from ...page import PageContext
 from ...serialize import Serializer, text_serializer
 from ...telemetry import resolve_telemetry
 from ...tokens import estimate_tokens
 from . import _compat
 from .panel import GlimpsePanel
+from .scratch_pad import scratch_pad as mark_scratch_pad
 
 log = logging.getLogger('glimpse')
 
@@ -55,8 +60,12 @@ def attach(
     probe_timeout: float = 1.0,
     request_timeout: float = 300.0,
     keep_history: bool | int = False,
+    history: str | os.PathLike[str] | HistoryStore | None = None,
+    user: str | Callable[[], str | int | None] | None = None,
+    keep_days: float | None = None,
     telemetry: Any = None,
     title: str = 'Assistant',
+    labels: Mapping[str, str] | Callable[[], Mapping[str, str]] | None = None,
     suggestions: Collection[str] = (),
     follow_ups: bool | int = True,
     width: int = 400,
@@ -70,6 +79,7 @@ def attach(
     max_actions_per_answer: int = 5,
     approval_timeout: float = 300.0,
     on_action: Callable[[ActionRecord], Any] | None = None,
+    scratch_pad: Any = None,
     screenshots: bool | str = False,
     max_screenshots: int = 2,
     screenshot_size: int = 1024,
@@ -110,7 +120,8 @@ def attach(
     :param on_usage: called with a Usage after each answer
     :param on_feedback: show thumbs up and down under each answer, and call this with a glimpse.Feedback when the user
         presses one or adds a comment. It can be async. Without it, there are no thumbs
-    :param pricing: USD per million tokens, {"input": ..., "output": ...}, to compute cost
+    :param pricing: USD per million tokens, {"input": ..., "output": ...}, to compute cost. Add "cache_read" and
+        "cache_write" for a Claude model's own prompt caching prices
     :param max_session_tokens: stop answering once a session has used this many tokens
     :param max_session_cost: stop answering once a session has cost this much, which needs pricing
     :param allowed_link_hosts: hosts that may appear as clickable links in answers
@@ -121,10 +132,19 @@ def attach(
         browser tab. True keeps the last 20 questions, or pass a number. Kept in server memory for that tab only
         (app.storage.tab), and never when NiceGUI keeps tab storage in Redis. Sources from before a reload are
         shown but no longer open
+    :param history: save conversations, so that users can reopen them after a restart and from any device. A folder,
+        a bucket such as "gs://my-bucket/glimpse" (needs pip install "glimpse-ai[gcs]"), a glimpse.FileHistory, or
+        your own store. Adds a History button to the panel. Off by default, as answers hold page data. Needs user=
+    :param user: with history=, a function returning the id of the signed-in user, read when the page is built, such
+        as lambda: app.storage.user.get("username"). None or "" saves nothing. Users see only their own conversations
+    :param keep_days: delete saved conversations this many days after their last answer. Default: keep them
     :param telemetry: True traces each question with OpenTelemetry, recording no page text, prompts or answers.
         Pass glimpse.Telemetry(content="redacted") to record what the model saw. Default: GLIMPSE_TELEMETRY.
         Needs pip install "glimpse-ai[otel]", and a TracerProvider that your app configures
     :param title: panel title
+    :param labels: other words for the panel's own texts, such as {'new_chat': 'Nuevo chat'}, or a function returning
+        them for the current user, read when the page is built. Any you leave out stay in English. The names are in
+        docs/labels.md. It does not change the language of the answers
     :param suggestions: starter questions for an empty conversation
     :param follow_ups: show up to 3 questions the user might ask next under the latest answer, as buttons that ask
         them. The model writes them at the end of its answer, so they cost no extra request. Pass a number for more
@@ -146,6 +166,9 @@ def attach(
     :param max_actions_per_answer: the most actions one answer may call
     :param approval_timeout: seconds an approval card waits for the user. No answer counts as no
     :param on_action: called with an ActionRecord after each action the assistant calls, for an audit log
+    :param scratch_pad: an empty element, such as a card, where the assistant puts charts, tables and text when the
+        user asks for one. The values are computed from the page, not by the model. For an attach() at module level,
+        mark the area on each page with glimpse.scratch_pad(element) instead. See docs/scratch-pad.md
     :param screenshots: let the assistant look at an image of an element when its data cannot be read as text.
         Off by default. "unreadable" (or True) covers maps, 3D scenes, pictures and other widgets with no readable
         data. "all" also covers charts it can read. Images go to the same provider as the text. See
@@ -194,28 +217,38 @@ def attach(
     )
     resolved = resolve_engine(engine if chat else 'offline', model=model, system_prompt=system_prompt, project=project,
                               location=location)
-    if (actions or view_actions) and type(resolved).__name__ == 'CouncilEngine':
-        log.warning('Glimpse: the council engine only reads in this version, so the actions passed to attach() '
+    if (actions or view_actions or scratch_pad is not None) and type(resolved).__name__ == 'CouncilEngine':
+        log.warning('Glimpse: the council engine only reads in this version, so the actions and the scratch pad '
                     'are not offered to it.')
     config = resolve_budget(config, resolved)
     overhead = getattr(resolved, 'overhead_text', None)
     if overhead is not None:
         check_budget(config.budget, overhead(PageContext()), count_tokens, getattr(resolved, 'reserved_tokens', 0))
-    agents = None
-    if mcp_mode is not None:
-        from .mcp import setup
-
-        agents = setup(mcp_mode, mcp_path, mcp_allow_remote)
     if isinstance(keep_history, bool):
         kept = DEFAULT_KEPT_TURNS if keep_history else 0
     elif isinstance(keep_history, int) and keep_history >= 0:
         kept = keep_history
     else:
         raise ValueError(f'keep_history must be True, False or a number of questions, got {keep_history!r}.')
-    options = {'title': title, 'suggestions': tuple(suggestions), 'width': width, 'resizable': resizable, 'push': push,
+    saved_history = _saved_history(history, user, keep_days, chat)
+    if labels is not None and not callable(labels):
+        Labels(labels)  # Raises here, not on a user's visit, when a name is unknown.
+    if scratch_pad is not None:
+        if not isinstance(scratch_pad, Element):
+            raise TypeError('scratch_pad= takes an element of this page, such as a ui.card(). At module level, mark the area '
+                            'on each page with glimpse.scratch_pad(element).')
+        mark_scratch_pad(scratch_pad)
+    # Last, because it changes the app: an attach() refused above must not leave a server behind.
+    agents = None
+    if mcp_mode is not None:
+        from .mcp import setup
+
+        agents = setup(mcp_mode, mcp_path, mcp_allow_remote)
+    options = {'title': title, 'labels': labels, 'suggestions': tuple(suggestions),
+               'width': width, 'resizable': resizable, 'push': push,
                'open': open,
                'inspector': inspector, 'agents': agents, 'chat': chat,
-               'keep_history': kept}
+               'keep_history': kept, 'history': saved_history, 'user': user}
 
     def add_panel(client: Client) -> GlimpsePanel:
         with client.layout:
@@ -236,6 +269,26 @@ def attach(
 
     app.on_connect(on_connect)
     return None
+
+
+def _saved_history(history: Any, user: Any, keep_days: float | None, chat: bool) -> SavedHistory | None:
+    if history is None:
+        if user is not None or keep_days is not None:
+            raise ValueError('user= and keep_days= only work with history=, which says where to save conversations.')
+        return None
+    if user is None:
+        raise ValueError('history= needs user=, a function returning the id of the signed-in user, so that nobody sees '
+                         "another user's conversations. For an app with one user, pass a fixed text such as user='me'.")
+    if not chat:
+        raise ValueError('history= saves conversations with the assistant, and engine=None has none.')
+    if keep_days is not None and keep_days <= 0:
+        raise ValueError(f'keep_days must be more than 0, got {keep_days!r}.')
+    store = FileHistory(history) if isinstance(history, (str, os.PathLike)) else history
+    missing = [name for name in ('list', 'load', 'save', 'delete', *(['delete_older'] if keep_days else []))
+               if not callable(getattr(store, name, None))]
+    if missing:
+        raise TypeError(f'history= has no {", ".join(missing)}. See glimpse.HistoryStore.')
+    return SavedHistory(store, keep_days)
 
 
 def _remove_existing(client: Client) -> None:

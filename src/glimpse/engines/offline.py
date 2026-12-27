@@ -78,6 +78,8 @@ def _words(text: str) -> set[str]:
 
 def answer_question(question: str, page: PageContext) -> str:
     """Pick the rule that fits the question, and answer only from the snapshot."""
+    if page.about:
+        return '\n'.join(_about(element) for element in page.elements if element.id in page.about)
     words = _words(question)
     raw_words = set(re.findall(r'[a-z0-9]+', question.lower()))
 
@@ -94,6 +96,14 @@ def answer_question(question: str, page: PageContext) -> str:
         return _overview(page)
     return (f'That is not on this page, as far as I can tell. I looked for: {", ".join(sorted(words)) or "(nothing)"}. '
             'In offline demo mode I can only match words, so a connected model may do better.')
+
+
+def _about(element: ElementSnapshot) -> str:
+    """What an ask_button() question gets: the element, and the highest value of each of its series."""
+    lines = [_keyword_line(element)]
+    lines += [f'- {_series_measure("high", series.name, series, f"[ref:{element.id}]")}'
+              for series in element.series or () if not series.hidden]
+    return '\n'.join(lines)
 
 
 def _measure(words: set[str]) -> str:

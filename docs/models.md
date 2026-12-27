@@ -74,6 +74,20 @@ A custom `base_url` is treated as a proxy, so first-party-only fields are left o
 
 On Vertex AI, Claude gets the same adaptive thinking, effort and eager tool streaming. Server-side refusal fallback is an Anthropic API feature only, so on Vertex AI a declined request tells the user it was declined.
 
+### Prompt caching
+
+Every question, and every tool round within one, sends the instructions and the tools again. Claude can keep them for 5 minutes and read them back at a lower price, so the direct and council engines ask it to. `DirectEngine(prompt_cache=...)` chooses how much:
+
+| `prompt_cache=` | Claude keeps | Costs less when |
+|---|---|---|
+| `"instructions"` (default) | The system prompt and the tools | Any question or tool round follows within 5 minutes |
+| `"conversation"` | Also the page and the conversation | Questions usually need tools. One answered in a single round costs more |
+| `None` | Nothing | Questions are rare |
+
+On Opus 5.5, storing costs 1.25 times the input price and reading costs 0.05 times ([Claude's prices](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)). So for the part it covers, one round costs 25% more than no caching, two rounds cost 35% less and three cost 55% less. These are calculations: the saving on real questions has not been measured yet. Run `GLIMPSE_EVAL_CACHE=conversation pytest -m live -s` to measure it with your model.
+
+Only text that has not changed can be read back. The tools list the elements of the page, so a page that gains or loses an element stores them again. Instructions shorter than the model's minimum are not kept, and cost nothing extra. Your own agents, and Gemini and OpenAI models, are not affected by this setting.
+
 ## What Glimpse sends to Gemini
 
 The same system prompt, tools and fenced page state as for Claude. `effort=` does not apply to Gemini, which uses its own default thinking. Gemini's thought signatures go back unchanged within a question's tool rounds, as the API requires.
@@ -89,6 +103,8 @@ glimpse.attach(
     max_session_cost=0.50,
 )
 ```
+
+With Claude's [prompt caching](#prompt-caching), `usage.cache_read_tokens` and `usage.cache_write_tokens` say how much of `usage.input_tokens` was read from the cache or stored in it. `pricing=` counts reading as 0.1 times your input price and storing as 1.25 times. Models differ, so for exact costs add your model's own prices, such as `'cache_read': 0.20, 'cache_write': 5.00` for Opus 5.5.
 
 `max_session_tokens` and `max_session_cost` apply per session, and a session is one page load. Use `on_usage` to build an app-wide budget.
 

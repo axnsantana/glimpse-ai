@@ -7,6 +7,7 @@ Glimpse adds an assistant in a side panel to a NiceGUI app. It answers questions
 ```bash
 pip install "glimpse-ai[anthropic]"    # or [vertex] for Vertex AI, [gemini], [openai] for OpenAI and local models, [adk], [litellm] for ADK on OpenAI-compatible APIs, [langgraph]
 pip install "glimpse-ai[otel]"         # optional: OpenTelemetry traces and metrics
+pip install "glimpse-ai[gcs]"          # optional: saved conversations in Google Cloud Storage
 pip install "glimpse-ai[mcp]"          # optional: let agents such as Claude Code use your pages
 ```
 
@@ -66,12 +67,15 @@ Under each answer, open **What the assistant saw**. It shows exactly what was se
 | `suggestions=` | Starter questions shown in an empty conversation |
 | `follow_ups=` | Up to 3 questions the user might ask next, shown as buttons under the latest answer. On by default. Pass a number for more or fewer, or `False` for none |
 | `keep_history=True` | Keep the conversation when the user reloads the page in the same browser tab, up to 20 questions or the number you pass. It stays in server memory for that tab |
+| `history=`, `user=`, `keep_days=` | Save conversations in a folder or a bucket, so that users can reopen them later from any device ([history.md](history.md)) |
 | `on_feedback=` | Adds thumbs up and down under each answer, with an optional comment. Your function gets a `glimpse.Feedback` ([below](#collect-feedback)) |
 | `on_usage=`, `pricing=`, `max_session_tokens=`, `max_session_cost=` | Track and limit spending |
 | `system_prompt=` | Replaces the built-in system prompt exactly. Add `glimpse.follow_up_rules()` to yours to keep follow-up questions |
 | `push=False` | Overlay the page instead of making room for the panel |
+| `labels=` | The panel's own texts in your words or your language, for everyone or by user ([labels.md](labels.md)) |
 | `width=` | The panel's starting width, 400 pixels by default. The user can drag its left edge to resize it, and the browser remembers the width. `resizable=False` turns that off |
 | `view_actions=True` | Let the assistant filter and sort tables, set controls, zoom charts, move maps and open tabs, each with Undo ([actions.md](actions.md)) |
+| `scratch_pad=` | An empty area of the page where the assistant puts charts, tables and text the user asks for ([scratch-pad.md](scratch-pad.md)) |
 | `actions=` | Your own functions marked with `@glimpse.action`. Anything beyond a change to the view waits for the user to approve it ([actions.md](actions.md)) |
 | `screenshots=` | `"unreadable"` lets the assistant look at an image of a map, a 3D scene or another widget it cannot read as data ([screenshots.md](screenshots.md)) |
 | `telemetry=True` | OpenTelemetry traces and metrics, with no page text by default ([observability.md](observability.md)) |
@@ -86,6 +90,15 @@ glimpse.describe(chart, id='nps', description='Q3 used a new vendor.', value=lam
 glimpse.describe(region_select, control='allow')  # with view_actions=True, set it without asking
 glimpse.exclude(secret_card)
 ```
+
+## Put a question next to a chart
+
+```python
+chart = ui.echart({...})
+glimpse.ask_button(chart, 'Explain this chart')
+```
+
+The small button opens the panel and asks about that element, so the right one is explained even when the page has several like it. The user sees only your question. Place it wherever you like, and style it as any `ui.button`. Passing a card or a row asks about everything inside it. The button is off while an answer runs, and it also works when `attach()` is called once for the whole app.
 
 ## Collect feedback
 

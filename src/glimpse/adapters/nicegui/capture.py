@@ -102,6 +102,8 @@ class Walker:
                 self._children(element, _join(section, kind))
             else:
                 self._hidden(element, section, kind, 'closed', stub=False)
+        elif 'PadBody' in names:
+            self._children(element, _join(section, 'Scratch pad, made by the assistant'))
         elif CONTAINER_CLASSES.intersection(names):
             self._children(element, section)
         elif 'Drawer' in names:

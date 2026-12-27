@@ -57,15 +57,29 @@ This is version 0.8, and these are the limits we know of.
 - **Undo sets the old value.** It runs `on_change` again, and does not reverse what your code did outside the page.
 - **Not offered:** text fields, date pickers for several separate dates, date masks with month names, and a `ui.table` that loads its pages from the server.
 
+## Scratch pad
+
+- An item does not follow later changes on the page, and a reload empties the pad.
+- Glimpse computes the values, but the model chooses the data and the calculation, and can choose wrong. How often was not measured with a real model.
+- No stacked or combined charts, maps, percentiles, shares of a total or joins between two tables.
+
 ## Conversations
 
+- With `history=`, the list shows the last 50 conversations of the page and has no search. Addresses that differ only in their query, such as `/report?year=2025` and `/report?year=2026`, count as one page. Two tabs that save the same conversation in the same moment can overwrite one another. See [history.md](history.md).
+- `gs://` was tested with gcsfs against an emulator, not yet against a real bucket. Other fsspec addresses were not tested.
 - Ratings are not kept over a reload, and answers from before the reload cannot be rated.
 - A conversation lasts for one page load unless you pass `keep_history=True`. With it, a reload or coming back to the page in the same browser tab shows the conversation again, and the model gets it as history. Sources from before the reload are named but no longer open, and "What the assistant saw" is not kept, because the page it describes is gone. A new browser tab starts a new conversation. With `NICEGUI_REDIS_URL` set, NiceGUI keeps tab storage in Redis, so Glimpse ignores `keep_history` and logs a warning.
 - With several server workers, each client stays on the worker that served it, as is usual for NiceGUI. Glimpse adds nothing for shared state.
 - Earlier answers go back to the model as text only, so reasoning from earlier turns does not carry over.
 
+## Labels
+
+- `labels=` does not change the language of the answers. The model answers in the language of the question, unless your `system_prompt=` says otherwise.
+- Texts from your own code or from a provider, such as an action's result, a model's error or a chart's title, are shown as they are. So are numbers in the inspector.
+
 ## Tokens
 
+- Prompt caching with Claude was checked with a scripted client, not yet with a real model, so the saving in [models.md](models.md) is not measured.
 - `budget=` uses an estimate unless you pass `count_tokens=`. Real requests stayed within budget in every measured case, the closest at 81% of a 6,000-token budget, but this is not a hard guarantee. See [models.md](models.md).
 - It limits input per request only. Output is limited separately, by `DirectEngine(max_output_tokens=...)`, and each tool round is its own request.
 - The direct engine's prompt and tools take about 2,100 estimated tokens, so `attach()` refuses a budget under about 5,600 for it.
