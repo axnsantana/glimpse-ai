@@ -70,6 +70,28 @@ async def test_a_control_marked_view_changes_at_once_runs_the_apps_code_and_can_
     assert state['made'].value == 'All' and seen == ['EMEA', 'All']
 
 
+async def test_the_user_sees_names_and_never_element_ids(user: User):
+    def make():
+        view(ui.select(['All', 'EMEA'], value='All', label='Region'))
+        view(ui.switch(value=False))
+        table = ui.table(rows=[{'city': 'Bonn'}, {'city': 'Rome'}], columns=[{'name': 'city', 'label': 'City', 'field': 'city'}])
+        glimpse.describe(table, label='Cities')
+
+    state = build(make)
+    await user.open('/')
+    state['calls'] = [('set_control', 'Region', {'value': 'EMEA'}), ('set_control', '', {'value': True}),
+                      ('search_table', 'Cities', {'text': 'Rome'})]
+    await ask(panel_of(user), 'Go')
+    turn = panel_of(user).session.turns[-1]
+    assert [(action['label'], action['arguments']) for action in turn.view()['actions']] == [
+        ('Set Region', [['value', 'EMEA']]),
+        ('Set input', [['value', 'yes']]),
+        ('Search a table', [['element', 'Cities'], ['text', 'Rome']]),
+    ]
+    # Your audit log and the inspector still have the id.
+    assert turn.actions[2].arguments['element_id'].startswith('table-') and turn.actions[2].target == 'Cities'
+
+
 @pytest.mark.parametrize('approved', [True, False])
 async def test_an_unmarked_control_waits_for_the_user(user: User, approved: bool):
     state = build(lambda: ui.switch('Auto-ship', value=False))
@@ -79,7 +101,7 @@ async def test_an_unmarked_control_waits_for_the_user(user: User, approved: bool
     task = panel.ask('Turn on auto-ship')
     await _until(lambda: panel.session.turns[-1].approval)
     card = panel.session.turns[-1].approval
-    assert card['label'] == 'Set Auto-ship' and card['level'] == 'change' and ['value', 'yes'] in card['arguments']
+    assert card['label'] == 'Set Auto-ship' and card['level'] == 'change' and card['arguments'] == [['value', 'yes']]
     assert state['made'].value is False, 'nothing changes while the card is open'
     panel.session.resolve_approval(card['id'], approved)
     await task

@@ -265,9 +265,49 @@ ui.run()</pre>
 
 glimpse.attach(<span class="hl">actions=[expedite_order]</span>,
                view_actions=True)</pre>
-    <p class="small">More in <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md">page actions</a>. The three recordings use DeepSeek V4.1 Flash. Waiting times are shortened, and the answers are unedited.</p>
+    <p class="small">More in <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md">page actions</a>.</p>
   </div>
   <figure class="shot"><a class="zoom" href="images/approval-demo.gif"><picture><source srcset="images/approval-demo.png" media="(prefers-reduced-motion: reduce)"><img src="images/approval-demo.gif" width="1000" height="540" loading="lazy" alt="The user asks to see only the delayed orders, and the assistant filters the table to 4. The user asks to ship SO-1003 by express, and a card asks for approval first. After Allow, the order turns to Express, and Undo then removes the filter."></picture></a></figure>
+</section>
+
+<section class="row media" id="controls">
+  <div class="prose">
+    <h2>Let it set the page’s controls</h2>
+    <p>It can set your dropdowns, toggles, switches, sliders and date fields too. Setting one runs your code, so the user is asked first, unless you say that the control only changes the view.</p>
+<pre class="code">region = ui.select([...], label='Region',
+                   on_change=refresh)
+<span class="hl">glimpse.describe(region, control='allow')</span>
+
+<span class="k"># Not marked, so the user is asked first</span>
+ui.switch('Daily email report',
+          on_change=schedule_email)
+
+glimpse.attach(view_actions=True)</pre>
+    <p class="small"><code>control=False</code> keeps the assistant off a control. More in <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md#page-controls">page controls</a>.</p>
+  </div>
+  <figure class="shot"><a class="zoom" href="images/controls-demo.gif"><picture><source srcset="images/controls-demo.png" media="(prefers-reduced-motion: reduce)"><img src="images/controls-demo.gif" width="1000" height="540" loading="lazy" alt="A sales page with a Region dropdown, period buttons and a daily email switch. The user asks to show EMEA in Q4, and the assistant sets both controls, so the chart and the total change. The user asks to turn on the daily email report, and a card asks for approval first. After Allow, the switch turns on."></picture></a></figure>
+</section>
+
+<section class="row media" id="scratch-pad">
+  <div class="prose">
+    <h2>Let it build charts</h2>
+    <p>The chat is too narrow for a chart, so give the assistant an area of your page. It fills this scratch pad with charts, tables and text when the user asks. Glimpse computes the values from the page, so the numbers in a chart or a table are never the model’s own.</p>
+<pre class="code">area = ui.card().classes('w-full')
+glimpse.attach(<span class="hl">scratch_pad=area</span>)</pre>
+    <p class="small">The whole page is in the <a href="https://github.com/axnsantana/glimpse-ai/blob/main/examples/20_scratch_pad.py">scratch pad example</a>. More in <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/scratch-pad.md">the scratch pad</a>.</p>
+  </div>
+  <figure class="shot"><a class="zoom" href="images/scratch-pad-demo.gif"><picture><source srcset="images/scratch-pad-demo.png" media="(prefers-reduced-motion: reduce)"><img src="images/scratch-pad-demo.gif" width="1000" height="540" loading="lazy" alt="A page with an orders table and an empty Analysis tab. The user asks to plot sales by month, and the Analysis tab opens with a bar chart. The user asks for a line chart with one line per region, and the same chart changes."></picture></a></figure>
+</section>
+
+<section class="row media" id="ask">
+  <div class="prose">
+    <h2>Ask about one chart</h2>
+    <p>Put a small button next to a chart, a table or a card, and one click asks about exactly that element. There are no buttons unless you add them.</p>
+<pre class="code">chart = ui.echart({...})
+<span class="hl">glimpse.ask_button(chart, 'Explain revenue and cost')</span></pre>
+    <p class="small">The recordings on this page use DeepSeek V4.1 Flash. Waiting times are shortened, and the answers are unedited.</p>
+  </div>
+  <figure class="shot"><a class="zoom" href="images/ask-demo.gif"><picture><source srcset="images/ask-demo.png" media="(prefers-reduced-motion: reduce)"><img src="images/ask-demo.gif" width="1000" height="540" loading="lazy" alt="Two charts, each with a small sparkle button. A click on the first opens the assistant, which explains revenue and cost. A click on the second gets an explanation of revenue by product."></picture></a></figure>
 </section>
 
 <section class="row" id="engines">

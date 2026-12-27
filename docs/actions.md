@@ -70,6 +70,10 @@ glimpse.describe(region, control='allow')      # only changes what is shown: set
 glimpse.describe(live_mode, control=False)     # the assistant can read it, but never set it
 ```
 
+Here Region and the period are marked `"allow"`, and the email switch is not:
+
+![A sales page with a Region dropdown, period buttons and a daily email switch. The user asks to show EMEA in Q4, and the assistant sets both controls, so the chart and the total change. The user asks to turn on the daily email report, and a card asks for approval first. After Allow, the switch turns on](images/controls-demo.gif)
+
 - The model chooses from the options it was shown. Numbers must be inside the control's limits.
 - Fields with free text, disabled and read-only controls, and withheld ones, such as those matching `exclude_fields=`, are never offered.
 - Undo sets the old value again, which runs your `on_change` again. It cannot take back what your code did outside the page the first time, so do not mark such a control `"allow"`.
@@ -104,7 +108,7 @@ The level says what the action may do, and it decides whether the user is asked 
 
 ![The panel asks the user to allow the assistant to flag order SO-1003, showing the order id and note it will use, with Allow and Don't allow buttons. Above it, an earlier answer lists "Done: Set Region" with its Undo button](images/action-approval.png)
 
-An action that asks shows a card in the panel, with the action's label and description and the exact arguments it will run with. **Allow** runs it, and **Don't allow** tells the model the user declined. If nobody answers within `approval_timeout` seconds (default 300), that counts as no. Stopping the answer also runs nothing.
+An action that asks shows a card in the panel, with the action's label and description and the exact arguments it will run with. A built-in action names the element it is for instead of showing its id. **Allow** runs it, and **Don't allow** tells the model the user declined. If nobody answers within `approval_timeout` seconds (default 300), that counts as no. Stopping the answer also runs nothing.
 
 Under each answer, the panel lists the actions it called and what happened to each: done, declined, failed, not available, or not run because the answer reached `max_actions_per_answer` (default 5). "What the assistant saw" adds the arguments, the result, and whether the user approved.
 

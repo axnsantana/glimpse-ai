@@ -250,21 +250,42 @@ def _result_text(result: Any) -> str:
     return text[:MAX_RESULT_CHARS] or 'Done.'
 
 
-def _shown_arguments(record: ActionRecord, labels: Labels) -> list[tuple[str, str]]:
-    if record.name in SCRATCH_PAD_ACTIONS:
+def _target_name(action: Action, arguments: dict[str, Any], page: PageContext | None) -> str:
+    """What the user calls the element a built-in action is for. Its id means nothing to them."""
+    if page is None or action.name not in (*BUILTIN_VIEW_ACTIONS, *SCRATCH_PAD_ACTIONS):
+        return ''
+    element = page.element(arguments.get('item_id') or arguments.get('element_id') or '')
+    return _source_label(element) if element is not None else ''
+
+
+def _builtin_arguments(name: str, arguments: dict[str, Any], labels: Labels, target: str) -> list[tuple[str, str]]:
+    """A built-in action's arguments, with the element's name in place of its id."""
+    if name in SCRATCH_PAD_ACTIONS:
         # The item on the pad says the rest.
-        return [(labels.argument(name), _shown_value(record.arguments[name], labels)) for name in ('title', 'item_id')
-                if name in record.arguments]
-    builtin = record.name in BUILTIN_VIEW_ACTIONS
-    return [(labels.argument(name) if builtin else name.replace('_', ' '), _shown_value(value, labels))
-            for name, value in record.arguments.items()]
+        arguments = {key: arguments[key] for key in ('title', 'item_id') if key in arguments}
+    shown = []
+    for key, value in arguments.items():
+        if key in ('element_id', 'item_id'):
+            # The label of set_control already names the control.
+            if target and name != 'set_control':
+                shown.append((labels.argument(key), target))
+        else:
+            shown.append((labels.argument(key), _shown_value(value, labels)))
+    return shown
 
 
-def _approval_arguments(action: Action, arguments: dict[str, Any], labels: Labels) -> list[list[str]]:
-    builtin = action.name in BUILTIN_VIEW_ACTIONS
+def _shown_arguments(record: ActionRecord, labels: Labels) -> list[tuple[str, str]]:
+    if record.name in (*BUILTIN_VIEW_ACTIONS, *SCRATCH_PAD_ACTIONS):
+        return _builtin_arguments(record.name, record.arguments, labels, record.target)
+    return [(name.replace('_', ' '), _shown_value(value, labels)) for name, value in record.arguments.items()]
+
+
+def _approval_arguments(action: Action, arguments: dict[str, Any], labels: Labels, target: str) -> list[tuple[str, str]]:
     properties = action.parameters.get('properties', {})
-    return [[labels.argument(name) if builtin else properties[name].get('title', name), _shown_value(value, labels)]
-            for name, value in arguments.items() if name in properties]
+    arguments = {name: value for name, value in arguments.items() if name in properties}
+    if action.name in BUILTIN_VIEW_ACTIONS:
+        return _builtin_arguments(action.name, arguments, labels, target)
+    return [(properties[name].get('title', name), _shown_value(value, labels)) for name, value in arguments.items()]
 
 
 def _shown_value(value: Any, labels: Labels) -> str:
@@ -806,31 +827,34 @@ class ChatSession:
         # and what runs, so nothing can change them in between.
         arguments = copy.deepcopy(arguments)
         action = action.for_call(arguments)
+        # Named now, because the action may take the element off the page.
+        target = _target_name(action, arguments, turn.page)
+        record = functools.partial(self._record, turn, action, arguments, target=target)
         if not turn.agent and len(turn.actions) >= self.config.max_actions_per_answer:
-            self._record(turn, action, arguments, 'limit', result='Too many actions in one answer.')
+            record('limit', result='Too many actions in one answer.')
             raise ToolInputError(f'This answer has already used its {self.config.max_actions_per_answer} actions. '
                                  'Stop, and tell the user what is left to do.')
         confirmed = False
         if action.confirm:
-            outcome = await self._ask_approval(turn, action, arguments)
+            outcome = await self._ask_approval(turn, action, arguments, target)
             if outcome != 'approved':
-                self._record(turn, action, arguments, outcome)
+                record(outcome)
                 if outcome == 'expired':
                     return 'The user did not approve this action in time, so it did not run.'
                 return 'The user declined this action, so it did not run. Do not try it again unless they ask.'
             confirmed = True
         # The page may have changed while the card was open.
         if not self._still_available(action):
-            self._record(turn, action, arguments, 'unavailable', confirmed)
+            record('unavailable', confirmed)
             raise ToolInputError(f'{action.name} is not available any more, so it did not run.')
         try:
             result = await self._call(action, convert_arguments(action, arguments))
         except ActionError as error:
-            self._record(turn, action, arguments, 'failed', confirmed, str(error))
+            record('failed', confirmed, str(error))
             raise ToolInputError(f'The action failed: {error}') from None
         except Exception:
             log.exception('Glimpse action %s failed', action.name)
-            self._record(turn, action, arguments, 'failed', confirmed, 'An error, logged on the server.')
+            record('failed', confirmed, 'An error, logged on the server.')
             raise ToolInputError('The action failed with an error. Tell the user it did not work.') from None
         undo = None
         if isinstance(result, Undoable):
@@ -838,7 +862,7 @@ class ChatSession:
         text = _result_text(result)
         if undo is not None:
             turn.undo[len(turn.actions)] = undo
-        self._record(turn, action, arguments, 'done', confirmed, text, undoable=undo is not None)
+        record('done', confirmed, text, undoable=undo is not None)
         reread = await self._reread_page(turn)
         # Without this, a model that was told the card comes first can report a finished action as still pending.
         approved = '\n\nThe user approved this action, and it ran.' if confirmed else ''
@@ -851,7 +875,7 @@ class ChatSession:
             log.exception('Glimpse action %s: available() failed', action.name)
             return False
 
-    async def _ask_approval(self, turn: Turn, action: Action, arguments: dict[str, Any]) -> str:
+    async def _ask_approval(self, turn: Turn, action: Action, arguments: dict[str, Any], target: str) -> str:
         """Show the card and wait. Returns approved, declined or expired. Stopping the answer cancels the wait."""
         async with self._approval_lock:
             approval_id = secrets.token_urlsafe(12)
@@ -860,8 +884,9 @@ class ChatSession:
             labels = self.config.labels
             # A built-in action's own description is written for the model.
             details = labels.get('action_set_control_details') if action.name == 'set_control' else action.description
+            shown = _approval_arguments(action, arguments, labels, target)
             turn.approval = {'id': approval_id, 'name': action.name, 'label': action.label, 'description': details,
-                             'level': action.level, 'arguments': _approval_arguments(action, arguments, labels)}
+                             'level': action.level, 'arguments': [list(argument) for argument in shown]}
             previous = turn.progress
             turn.progress = 'Waiting for your approval'
             self._render(turn, force=True)
@@ -1017,9 +1042,10 @@ class ChatSession:
         raise ToolInputError('There is no action of yours left to undo.')
 
     def _record(self, turn: Turn, action: Action, arguments: dict[str, Any], status: str, confirmed: bool = False,
-                result: str = '', *, undoable: bool = False) -> None:
+                result: str = '', *, undoable: bool = False, target: str = '') -> None:
         record = ActionRecord(name=action.name, label=action.label, level=action.level, arguments=arguments,
-                              status=status, confirmed=confirmed, result=result[:MAX_RESULT_CHARS], undoable=undoable)
+                              status=status, confirmed=confirmed, result=result[:MAX_RESULT_CHARS], undoable=undoable,
+                              target=target)
         turn.actions.append(record)
         trace = telemetry.current()
         if trace is not None:

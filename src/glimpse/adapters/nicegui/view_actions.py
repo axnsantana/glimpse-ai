@@ -586,6 +586,9 @@ async def _set_map_view(element: Element, center: tuple[float, float], zoom: flo
         return zoom
     deadline = asyncio.get_running_loop().time() + MOUNT_TIMEOUT
     element.run_map_method('setView', list(center), zoom, {'animate': False})
+    # NiceGUI sends a call that is not awaited on the event loop's next turn. Without this pause, some versions, such
+    # as 3.19, send getZoom first, and it answers with the old zoom.
+    await asyncio.sleep(0)
     try:
         zoom = float(await element.run_map_method('getZoom', timeout=MOUNT_TIMEOUT))
     except (TimeoutError, TypeError, ValueError) as error:

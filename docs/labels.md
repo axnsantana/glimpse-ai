@@ -209,7 +209,7 @@ Shown under an answer and on the approval card.
 
 | Name | English |
 |---|---|
-| `argument_element_id` | element id |
+| `argument_element_id` | element |
 | `argument_column` | column |
 | `argument_op` | condition |
 | `argument_value` | value |

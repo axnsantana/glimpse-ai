@@ -8,6 +8,8 @@ with ui.card().classes('w-full') as area:
 glimpse.attach(scratch_pad=area)
 ```
 
+![A page with an orders table and an empty Analysis tab. The user asks to plot sales by month, and the Analysis tab opens with a bar chart. The user asks for a line chart with one line per region, and the same chart changes](images/scratch-pad-demo.gif)
+
 The area starts empty, with a line that says what it is for. When a user asks "Plot sales by month" or "Write a short summary of this page", the assistant fills it, and the answer in the chat stays short and links to it. [Example 20](../examples/20_scratch_pad.py) runs without an API key.
 
 ![A chart and a table on the scratch pad](images/scratch-pad.png)

@@ -98,7 +98,9 @@ chart = ui.echart({...})
 glimpse.ask_button(chart, 'Explain this chart')
 ```
 
-The small button opens the panel and asks about that element, so the right one is explained even when the page has several like it. The user sees only your question. Place it wherever you like, and style it as any `ui.button`. Passing a card or a row asks about everything inside it. The button is off while an answer runs, and it also works when `attach()` is called once for the whole app.
+![Two charts, each with a small sparkle button. A click on the first opens the assistant, which explains revenue and cost. A click on the second gets an explanation of revenue by product](images/ask-demo.gif)
+
+The small button opens the panel and asks about that element, so the right one is explained even when the page has several like it. The user sees only your question. There are no buttons unless you add them, so pick the few elements that need one. Place it wherever you like, and style it as any `ui.button`. Passing a card or a row asks about everything inside it. The button is off while an answer runs, and it also works when `attach()` is called once for the whole app.
 
 ## Collect feedback
 
