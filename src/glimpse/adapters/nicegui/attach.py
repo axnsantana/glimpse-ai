@@ -15,6 +15,7 @@ from ...builder import check_budget, resolve_budget
 from ...config import GlimpseConfig, Pricing
 from ...engines import resolve_engine
 from ...events import Usage
+from ...feedback import Feedback
 from ...followups import DEFAULT_FOLLOW_UPS
 from ...page import PageContext
 from ...serialize import Serializer, text_serializer
@@ -45,6 +46,7 @@ def attach(
     serializer: Serializer = text_serializer,
     count_tokens: Callable[[str], int] = estimate_tokens,
     on_usage: Callable[[Usage], Any] | None = None,
+    on_feedback: Callable[[Feedback], Any] | None = None,
     pricing: Pricing | dict[str, float] | None = None,
     max_session_tokens: int | None = None,
     max_session_cost: float | None = None,
@@ -106,6 +108,8 @@ def attach(
     :param serializer: turns a snapshot into model input
     :param count_tokens: a token counter to use instead of the built-in estimate
     :param on_usage: called with a Usage after each answer
+    :param on_feedback: show thumbs up and down under each answer, and call this with a glimpse.Feedback when the user
+        presses one or adds a comment. It can be async. Without it, there are no thumbs
     :param pricing: USD per million tokens, {"input": ..., "output": ...}, to compute cost
     :param max_session_tokens: stop answering once a session has used this many tokens
     :param max_session_cost: stop answering once a session has cost this much, which needs pricing
@@ -134,9 +138,11 @@ def attach(
     :param skip_paths: glob patterns of pages to leave out when attached at module level
     :param actions: functions decorated with @glimpse.action that the assistant may call to change the page.
         None by default, which keeps the assistant read-only. See docs/actions.md
-    :param view_actions: let the assistant filter and sort grids, zoom charts, show or hide series and open
+    :param view_actions: let the assistant filter and sort tables, zoom charts, show or hide series and open
         sections when the user asks. These only change what the user sees, so they run without asking and offer
-        Undo. True offers all of them, or name some, such as ["filter_table", "zoom_chart"]
+        Undo. It can also change dropdowns, switches, sliders and dates, which asks the user first unless you mark
+        the control with glimpse.describe(element, control="view"). True offers all of them, or name some, such as
+        ["filter_table", "zoom_chart"]
     :param max_actions_per_answer: the most actions one answer may call
     :param approval_timeout: seconds an approval card waits for the user. No answer counts as no
     :param on_action: called with an ActionRecord after each action the assistant calls, for an audit log
@@ -175,7 +181,7 @@ def attach(
     config = GlimpseConfig(
         context=context, budget=budget, visibility=visibility, read_inactive_sections=read_inactive_sections,
         exclude_fields=tuple(exclude_fields), redact=redact,
-        serializer=serializer, count_tokens=count_tokens, on_usage=on_usage, pricing=pricing,
+        serializer=serializer, count_tokens=count_tokens, on_usage=on_usage, on_feedback=on_feedback, pricing=pricing,
         max_session_tokens=max_session_tokens, max_session_cost=max_session_cost,
         allowed_link_hosts=tuple(allowed_link_hosts), probe=probe, probe_timeout=probe_timeout,
         request_timeout=request_timeout, telemetry=resolve_telemetry(telemetry), actions=tuple(actions),

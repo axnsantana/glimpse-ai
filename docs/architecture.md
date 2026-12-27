@@ -379,7 +379,7 @@ When the user stops an answer, the session closes your generator, so clean up in
 By default the assistant can only read. Two options on `attach()` change that, and both end up as tools in the same list:
 
 - **`actions=[...]`** offers your own functions, marked with `@glimpse.action`. [`actions.py`](../src/glimpse/actions.py) builds the tool's JSON schema from the type hints and its description from the docstring, when the page is built.
-- **`view_actions=True`** offers built-in ones: filter, sort, zoom, show or hide a series, move a map, open a section. [`view_actions.py`](../src/glimpse/adapters/nicegui/view_actions.py) builds them for each snapshot, so the model can only choose elements that capture could read.
+- **`view_actions=True`** offers built-in ones: filter, sort, zoom, show or hide a series, move a map, open a section, set a control. [`view_actions.py`](../src/glimpse/adapters/nicegui/view_actions.py) and [`controls.py`](../src/glimpse/adapters/nicegui/controls.py) build them for each snapshot, so the model can only choose elements that capture could read.
 
 ### What happens when the model calls one
 
@@ -465,6 +465,7 @@ A question can end early in three ways. The user presses Stop, the client goes a
 | Withhold or clean data | `glimpse.exclude()`, `exclude_fields=`, `redact=`, `redact_image=` | [security.md](security.md#controlling-what-is-sent) |
 | Change the text format of the page | `serializer=`, a function `(page, detail) -> str` | [data-flow.md](data-flow.md#swapping-the-serializer) |
 | Count tokens exactly | `count_tokens=` | [models.md](models.md) |
+| Collect ratings of answers | `on_feedback=` | [getting-started.md](getting-started.md#collect-feedback) |
 | Trace and measure | `telemetry=`, `on_usage=`, `on_action=` | [observability.md](observability.md) |
 
 ### Reading a custom component
@@ -512,6 +513,7 @@ The model then sees `[gauge-15] gauge "Fuel" = 40`, with the unit under it. Set 
 | [`adapters/nicegui/probe.py`](../src/glimpse/adapters/nicegui/probe.py) | Browser state: filters, sort, zoom, legend |
 | [`adapters/nicegui/screenshot.py`](../src/glimpse/adapters/nicegui/screenshot.py) | Images of single elements |
 | [`adapters/nicegui/view_actions.py`](../src/glimpse/adapters/nicegui/view_actions.py) | The built-in view actions |
+| [`adapters/nicegui/controls.py`](../src/glimpse/adapters/nicegui/controls.py) | Setting the page's controls |
 | [`adapters/nicegui/panel.py`](../src/glimpse/adapters/nicegui/panel.py), [`panel.js`](../src/glimpse/adapters/nicegui/panel.js) | The panel, on the server and in the browser |
 | [`adapters/nicegui/mcp.py`](../src/glimpse/adapters/nicegui/mcp.py), [`mcp_server.py`](../src/glimpse/mcp_server.py) | Outside agents |
 | [`session.py`](../src/glimpse/session.py) | One conversation: questions, approvals, Undo, history, limits |

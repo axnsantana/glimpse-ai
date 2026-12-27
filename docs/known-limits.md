@@ -51,8 +51,15 @@ This is version 0.8, and these are the limits we know of.
 - **Plotly on a tab with `keep_alive=False`, or on a carousel slide.** After the user leaves it, Glimpse reads the chart unzoomed, because it is no longer mounted. Plotly may restore the old zoom when they come back. With the default `keep_alive=True` the zoom is read as it is.
 - **Non-Latin text** is read normally, but the offline demo engine only matches ASCII words.
 
+## Page controls
+
+- **A slow `on_change`.** After setting a control, Glimpse waits 0.3 seconds and reads the page again. Work that takes longer is not in what the assistant then sees.
+- **Undo sets the old value.** It runs `on_change` again, and does not reverse what your code did outside the page.
+- **Not offered:** text fields, date pickers for several separate dates, date masks with month names, and a `ui.table` that loads its pages from the server.
+
 ## Conversations
 
+- Ratings are not kept over a reload, and answers from before the reload cannot be rated.
 - A conversation lasts for one page load unless you pass `keep_history=True`. With it, a reload or coming back to the page in the same browser tab shows the conversation again, and the model gets it as history. Sources from before the reload are named but no longer open, and "What the assistant saw" is not kept, because the page it describes is gone. A new browser tab starts a new conversation. With `NICEGUI_REDIS_URL` set, NiceGUI keeps tab storage in Redis, so Glimpse ignores `keep_history` and logs a warning.
 - With several server workers, each client stays on the worker that served it, as is usual for NiceGUI. Glimpse adds nothing for shared state.
 - Earlier answers go back to the model as text only, so reasoning from earlier turns does not carry over.
@@ -75,4 +82,4 @@ The tests pass on Python 3.11, but stopping the server at the moment an answer f
 
 ## Not in this version
 
-Actions in the council engine, built-in view actions for `ui.table` (see [actions.md](actions.md)), a second framework, an AG-UI inbound adapter, and a stdio bridge for MCP clients that cannot speak HTTP. See [requirements-status.md](requirements-status.md).
+Actions in the council engine, writing in text fields and filtering a `ui.table` by one column (see [actions.md](actions.md)), a second framework, an AG-UI inbound adapter, and a stdio bridge for MCP clients that cannot speak HTTP. See [requirements-status.md](requirements-status.md).

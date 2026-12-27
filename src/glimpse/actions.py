@@ -18,14 +18,15 @@ import inspect
 import types
 import typing
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Literal
 
 LEVELS = ('view', 'change', 'consequential')
 BUILTIN_VIEW_ACTIONS = ('filter_table', 'sort_table', 'clear_table_filters', 'zoom_chart', 'set_series_visible',
-                        'zoom_map', 'open_section')
-"""The view actions an adapter offers with view_actions=True. The NiceGUI adapter builds them per page."""
+                        'zoom_map', 'open_section', 'search_table', 'set_control')
+"""The built-in actions an adapter offers with view_actions=True. The NiceGUI adapter builds them per page. All run
+without asking, except set_control on a control the developer has not marked as changing only the view."""
 Level = Literal['view', 'change', 'consequential']
 
 _SCALARS = MappingProxyType({
@@ -64,6 +65,15 @@ class Action:
     function: Callable[..., Any]
     parameters: dict[str, Any]
     available: bool | Callable[[], bool] = True
+    per_call: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    """Changes the label, level or confirm for one call, from its checked arguments. Built-in actions use it when
+    what one tool does depends on the element it is called for. The model has no say in it."""
+
+    def for_call(self, arguments: dict[str, Any]) -> Action:
+        """The action with the label and rules that apply to this one call."""
+        if self.per_call is None:
+            return self
+        return replace(self, per_call=None, **self.per_call(arguments))
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         """Call the function directly, as app code would. No confirmation: that applies to the assistant only."""

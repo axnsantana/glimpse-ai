@@ -1,6 +1,7 @@
 """Built-in view actions: filter, sort and zoom what the user sees, move maps, and open sections (ACT-7).
 
-They only change presentation, so they run without asking, and each one offers Undo. They act on
+They only change presentation, so they run without asking, and each one offers Undo. The exception is set_control,
+which runs the app's own code and lives in controls.py. They act on
 the elements of one capture, bound to its client, and only on elements that capture could read:
 a withheld element or column is not offered. An element on a tab that was never opened is not
 mounted in the browser, so its section is opened first, and the user sees that happen.
@@ -178,15 +179,20 @@ def view_actions(client: Client, page: PageContext, allowed: Any) -> list[Action
     charts = {snapshot.id: snapshot for snapshot in page.elements
               if (_is(client, snapshot, 'EChart') or _is(client, snapshot, 'Plotly')) and snapshot.series}
     maps = {snapshot.id: snapshot for snapshot in page.elements if _is(client, snapshot, 'Leaflet')}
+    # A table that asks the server for its rows does its own filtering and sorting there.
+    tables = {snapshot.id: snapshot for snapshot in page.elements if _is(client, snapshot, 'Table') and snapshot.table
+              and 'rowsNumber' not in (element_of(client, snapshot).pagination or {})}
     sections = {snapshot.id: snapshot for snapshot in page.elements
                 if snapshot.reveal is not None and snapshot.hidden_reason}
     actions = []
     if grids and 'filter_table' in wanted:
         actions.append(_filter_table(client, grids))
-    if grids and 'sort_table' in wanted:
-        actions.append(_sort_table(client, grids))
-    if grids and 'clear_table_filters' in wanted:
-        actions.append(_clear_filters(client, grids))
+    if tables and 'search_table' in wanted:
+        actions.append(_search_table(client, tables))
+    if (grids or tables) and 'sort_table' in wanted:
+        actions.append(_sort_table(client, {**grids, **tables}))
+    if (grids or tables) and 'clear_table_filters' in wanted:
+        actions.append(_clear_filters(client, {**grids, **tables}))
     zoomable = {key: value for key, value in charts.items() if _has_horizontal_axis(client, value)}
     if zoomable and 'zoom_chart' in wanted:
         actions.append(_zoom_chart(client, zoomable))
@@ -201,7 +207,7 @@ def view_actions(client: Client, page: PageContext, allowed: Any) -> list[Action
 
 def _has_horizontal_axis(client: Client, snapshot: ElementSnapshot) -> bool:
     """Plotly charts have an x axis unless every trace is a pie or the like. ECharts ones need an xAxis."""
-    element = _element(client, snapshot)
+    element = element_of(client, snapshot)
     if element is None:
         return False
     if 'EChart' in _compat.class_names(element):
@@ -213,21 +219,21 @@ def _has_horizontal_axis(client: Client, snapshot: ElementSnapshot) -> bool:
     return any(str(kind) not in _NO_X_AXIS for kind in types)
 
 
-def _element(client: Client, snapshot: ElementSnapshot) -> Element | None:
+def element_of(client: Client, snapshot: ElementSnapshot) -> Element | None:
     return client.elements.get(snapshot.handle) if isinstance(snapshot.handle, int) else None
 
 
 def _is(client: Client, snapshot: ElementSnapshot, class_name: str) -> bool:
-    element = _element(client, snapshot)
+    element = element_of(client, snapshot)
     return element is not None and class_name in _compat.class_names(element)
 
 
-def _choice(snapshots: dict[str, ElementSnapshot], what: str) -> dict[str, Any]:
+def choice(snapshots: dict[str, ElementSnapshot], what: str) -> dict[str, Any]:
     return {'type': 'string', 'enum': list(snapshots)[:MAX_CHOICES], 'title': what,
             'description': 'The element ID from the page state.'}
 
 
-def _action(name: str, description: str, label: str, parameters: dict[str, Any],
+def view_action(name: str, description: str, label: str, parameters: dict[str, Any],
             function: Callable[..., Any], optional: tuple[str, ...] = ()) -> Action:
     return Action(name=name, description=description, label=label, level='view', confirm=False, function=function,
                   parameters={'type': 'object', 'properties': parameters,
@@ -236,7 +242,7 @@ def _action(name: str, description: str, label: str, parameters: dict[str, Any],
 
 async def _mounted(client: Client, snapshot: ElementSnapshot) -> tuple[Element, Callable[[], None] | None]:
     """The live element, mounted in the browser. Opens its section first if it has to, and returns how to close it."""
-    element = _element(client, snapshot)
+    element = element_of(client, snapshot)
     if element is None or element.is_deleted:
         raise ActionError(f'{snapshot.id} is not on the page any more.')
     undo_section = None
@@ -277,7 +283,19 @@ def _open(snapshot: ElementSnapshot) -> Callable[[], None]:
     return close
 
 
-def _undo(*steps: Callable[[], Any] | None) -> Callable[[], Any]:
+def show(client: Client, snapshot: ElementSnapshot) -> tuple[Element, Callable[[], None] | None]:
+    """The live element, for actions the server can do alone. Opens its section if the user cannot see it."""
+    element = element_of(client, snapshot)
+    if element is None or element.is_deleted:
+        raise ActionError(f'{snapshot.id} is not on the page any more.')
+    if not snapshot.hidden_reason:
+        return element, None
+    if snapshot.reveal is None:
+        raise ActionError(f'{snapshot.id} is not on screen, and cannot be opened.')
+    return element, _open(snapshot)
+
+
+def undo_all(*steps: Callable[[], Any] | None) -> Callable[[], Any]:
     async def undo() -> None:
         for step in steps:
             if step is not None:
@@ -342,11 +360,11 @@ def _filter_table(client: Client, grids: dict[str, ElementSnapshot]) -> Action:
         shown = await element.run_grid_method('getDisplayedRowCount')
         restore = _restore_filter(element, previous)
         text = f'{snapshot.label or element_id}: {snapshot.table.label(field)} {op.replace("_", " ")} {value}'
-        return Undoable(f'Filtered {text}. {shown} rows are shown now.', _undo(restore, close))
+        return Undoable(f'Filtered {text}. {shown} rows are shown now.', undo_all(restore, close))
 
-    return _action('filter_table', 'Filter a grid the user sees, adding to the filters already on it. Use it only '
+    return view_action('filter_table', 'Filter a grid the user sees, adding to the filters already on it. Use it only '
                    'when the user asks to filter or show part of the data.', 'Filter a table', {
-                       'element_id': _choice(grids, 'table'),
+                       'element_id': choice(grids, 'table'),
                        'column': {'type': 'string', 'title': 'column', 'description': 'Column name or header.'},
                        'op': {'type': 'string', 'enum': list(FILTER_OPS), 'title': 'condition'},
                        'value': {'type': ['string', 'number'], 'title': 'value'},
@@ -362,21 +380,25 @@ def _restore_filter(element: Element, previous: dict[str, Any]) -> Callable[[], 
 def _clear_filters(client: Client, grids: dict[str, ElementSnapshot]) -> Action:
     async def clear_table_filters(element_id: str) -> Undoable:
         snapshot = grids[element_id]
+        if _is(client, snapshot, 'Table'):
+            return _set_table_search(client, snapshot, '')
         element, close = await _mounted(client, snapshot)
         previous = await element.run_grid_method('getFilterModel') or {}
         await element.run_grid_method('setFilterModel', None)
         shown = await element.run_grid_method('getDisplayedRowCount')
         return Undoable(f'Cleared the filters on {snapshot.label or element_id}. {shown} rows are shown now.',
-                        _undo(_restore_filter(element, previous), close))
+                        undo_all(_restore_filter(element, previous), close))
 
-    return _action('clear_table_filters', 'Remove every filter from a grid the user sees.', 'Clear table filters',
-                   {'element_id': _choice(grids, 'table')}, clear_table_filters)
+    return view_action('clear_table_filters', 'Remove every filter from a grid the user sees.', 'Clear table filters',
+                   {'element_id': choice(grids, 'table')}, clear_table_filters)
 
 
 def _sort_table(client: Client, grids: dict[str, ElementSnapshot]) -> Action:
     async def sort_table(element_id: str, column: str, descending: bool = False) -> Undoable:
         snapshot = grids[element_id]
         field = _column(snapshot, column)
+        if _is(client, snapshot, 'Table'):
+            return _sort_plain_table(client, snapshot, field, descending)
         element, close = await _mounted(client, snapshot)
         previous = await element.run_grid_method('getColumnState') or []
         await element.run_grid_method('applyColumnState', {
@@ -387,15 +409,62 @@ def _sort_table(client: Client, grids: dict[str, ElementSnapshot]) -> Action:
                 'state': [{'colId': state.get('colId'), 'sort': state.get('sort'), 'sortIndex': state.get('sortIndex')}
                           for state in previous if isinstance(state, dict)], 'defaultState': {'sort': None}})
 
-        direction = 'high to low' if descending else 'low to high'
-        return Undoable(f'Sorted {snapshot.label or element_id} by {snapshot.table.label(field)}, {direction}.',
-                        _undo(restore, close))
+        return Undoable(_sorted_text(snapshot, field, descending), undo_all(restore, close))
 
-    return _action('sort_table', 'Sort a grid the user sees by one column.', 'Sort a table', {
-        'element_id': _choice(grids, 'table'),
+    return view_action('sort_table', 'Sort a grid the user sees by one column.', 'Sort a table', {
+        'element_id': choice(grids, 'table'),
         'column': {'type': 'string', 'title': 'column', 'description': 'Column name or header.'},
         'descending': {'type': 'boolean', 'title': 'high to low', 'description': 'Sort from high to low.'},
     }, sort_table, optional=('descending',))
+
+
+def _sorted_text(snapshot: ElementSnapshot, field: str, descending: bool) -> str:
+    direction = 'high to low' if descending else 'low to high'
+    return f'Sorted {snapshot.label or snapshot.id} by {snapshot.table.label(field)}, {direction}.'
+
+
+# ui.table filters and sorts in the browser from props the server owns, so these need no JavaScript. Its filter is one
+# text for the whole table, not one per column, so it has its own action rather than a filter_table that means less.
+
+
+def _search_table(client: Client, tables: dict[str, ElementSnapshot]) -> Action:
+    async def search_table(element_id: str, text: str) -> Undoable:
+        return _set_table_search(client, tables[element_id], text.strip())
+
+    return view_action('search_table', 'Show only the rows of a table that contain a text in any column, replacing the '
+                   'search already on it. It cannot look in one column only or compare numbers. Use it only when the '
+                   'user asks to filter or search the table.', 'Search a table', {
+                       'element_id': choice(tables, 'table'),
+                       'text': {'type': 'string', 'title': 'text', 'description': 'The text rows must contain.'},
+                   }, search_table)
+
+
+def _set_table_search(client: Client, snapshot: ElementSnapshot, text: str) -> Undoable:
+    element, close = show(client, snapshot)
+    previous = element.filter
+    element.filter = text
+
+    def restore() -> None:
+        element.filter = previous
+
+    name = snapshot.label or snapshot.id
+    result = f'{name} now shows only rows with "{text}" in any column.' if text else f'Cleared the filter on {name}.'
+    return Undoable(result, undo_all(restore, close))
+
+
+def _sort_plain_table(client: Client, snapshot: ElementSnapshot, field: str, descending: bool) -> Undoable:
+    element, close = show(client, snapshot)
+    name = next((str(column.get('name') or field) for column in element.columns
+                 if field in (column.get('field'), column.get('name'))), field)
+    previous = {key: element.pagination.get(key) for key in ('sortBy', 'descending')}
+
+    def sort(state: dict[str, Any]) -> None:
+        # Through the prop: assigning element.pagination would also show the page controls of a table without any.
+        element.props['pagination'] = {**element.pagination, **state}
+        element.update()
+
+    sort({'sortBy': name, 'descending': descending})
+    return Undoable(_sorted_text(snapshot, field, descending), undo_all(lambda: sort(previous), close))
 
 
 async def _chart_state(client: Client, element: Element) -> dict[str, Any]:
@@ -442,12 +511,12 @@ def _zoom_chart(client: Client, charts: dict[str, ElementSnapshot]) -> Action:
             where = f'from {shown[0]} to {shown[1]}' if shown[0] != shown[1] else f'to {shown[0]}'
         else:
             where = f'to {start:g}% to {end:g}% of its axis'
-        return Undoable(f'Zoomed {snapshot.label or element_id} {where}.', _undo(restore, close))
+        return Undoable(f'Zoomed {snapshot.label or element_id} {where}.', undo_all(restore, close))
 
-    return _action('zoom_chart', 'Zoom a chart the user sees to part of its horizontal axis. Give from_value and '
+    return view_action('zoom_chart', 'Zoom a chart the user sees to part of its horizontal axis. Give from_value and '
                    'to_value as axis labels, dates or numbers, such as "Mon 21 Dec" and "Wed 23 Dec", or start and '
                    'end as percentages of the axis. Use start 0 and end 100 to show all of it.', 'Zoom a chart', {
-                       'element_id': _choice(charts, 'chart'),
+                       'element_id': choice(charts, 'chart'),
                        'from_value': {'type': ['string', 'number'], 'title': 'from',
                                       'description': 'First axis label, date or number to show.'},
                        'to_value': {'type': ['string', 'number'], 'title': 'to',
@@ -474,12 +543,12 @@ def _zoom_map(client: Client, maps: dict[str, ElementSnapshot]) -> Action:
 
         where = f'{latitude:.4g}, {longitude:.4g}'
         return Undoable(f'Moved {snapshot.label or element_id} to {where} at zoom {settled_zoom:g}.',
-                        _undo(restore, close))
+                        undo_all(restore, close))
 
-    return _action('zoom_map', 'Centre a map the user sees on a place and zoom it. Give the latitude and longitude '
+    return view_action('zoom_map', 'Centre a map the user sees on a place and zoom it. Give the latitude and longitude '
                    'of the place, for example of a city, and a zoom from 1 (the whole world) to 18 (a street): '
                    'about 6 shows a country, 10 a city. Leave zoom out to keep the current one.', 'Move a map', {
-                       'element_id': _choice(maps, 'map'),
+                       'element_id': choice(maps, 'map'),
                        'latitude': {'type': 'number', 'title': 'latitude'},
                        'longitude': {'type': 'number', 'title': 'longitude'},
                        'zoom': {'type': 'number', 'title': 'zoom'},
@@ -561,10 +630,10 @@ def _series_visible(client: Client, charts: dict[str, ElementSnapshot]) -> Actio
                 await element.run_plot_method('restyle', {'visible': was_value}, [index])
 
         verb = 'Showed' if visible else 'Hid'
-        return Undoable(f'{verb} {name} on {snapshot.label or element_id}.', _undo(restore, close))
+        return Undoable(f'{verb} {name} on {snapshot.label or element_id}.', undo_all(restore, close))
 
-    return _action('set_series_visible', 'Show or hide one series of a chart the user sees.', 'Show or hide a series', {
-        'element_id': _choice(charts, 'chart'),
+    return view_action('set_series_visible', 'Show or hide one series of a chart the user sees.', 'Show or hide a series', {
+        'element_id': choice(charts, 'chart'),
         'series': {'type': 'string', 'title': 'series'},
         'visible': {'type': 'boolean', 'title': 'visible'},
     }, set_series_visible)
@@ -575,8 +644,8 @@ def _open_section(client: Client, sections: dict[str, ElementSnapshot]) -> Actio
         snapshot = sections[element_id]
         close = _open(snapshot)
         return Undoable(f'Opened {snapshot.section or snapshot.label or element_id} so the user sees {element_id}.',
-                        _undo(close))
+                        undo_all(close))
 
-    return _action('open_section', 'Open the tab, slide or collapsed section that holds an element, so the user sees '
+    return view_action('open_section', 'Open the tab, slide or collapsed section that holds an element, so the user sees '
                    'it. Use it when the user asks to see or go to something that is not on screen.', 'Open a section',
-                   {'element_id': _choice(sections, 'element')}, open_section)
+                   {'element_id': choice(sections, 'element')}, open_section)

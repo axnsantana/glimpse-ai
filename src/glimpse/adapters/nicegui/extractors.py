@@ -284,8 +284,10 @@ def choice_input(element: Element, walker: Any) -> ElementSnapshot | None:
         value = snapshot.value
         snapshot.value = [options.get(item, item) for item in value] if isinstance(value, list) else options.get(value, value)
         snapshot.options = [str(option) for option in options.values()]
+        snapshot.choices = list(options)
     elif isinstance(options, list):
         snapshot.options = [str(option) for option in options]
+        snapshot.choices = list(options)
     return snapshot
 
 

@@ -438,8 +438,9 @@ async def test_12_view_action_runs_at_once_and_others_wait_for_the_user(open_exa
             switch = next(iter(ElementFilter(kind=ui.switch)))
 
         turn = await ask(panel, 'Show only EMEA')
-        assert region.value == 'EMEA' and turn.text.startswith('Now showing 20 orders')
-        assert [(r.name, r.status, r.confirmed) for r in turn.actions] == [('show_region', 'done', False)]
+        assert region.value == 'EMEA' and turn.text == 'Set Region to EMEA.'
+        await user.should_see('20 orders')
+        assert [(r.name, r.status, r.confirmed) for r in turn.actions] == [('set_control', 'done', False)]
 
         task = panel.ask('Flag SO-1003 for review')
         await _until(lambda: panel.session.turns[-1].approval)

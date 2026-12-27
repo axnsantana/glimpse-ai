@@ -17,6 +17,7 @@ from ...page import ElementSnapshot
 from ...session import ChatSession, Turn
 from . import _compat
 from .capture import capture_page
+from .controls import control_actions
 from .screenshot import capture_element
 from .view_actions import view_actions
 
@@ -57,6 +58,7 @@ class GlimpsePanel(Element, component='panel.js'):
             'mcp': agents is not None,
             'paired': agents is not None and agents.paired(client),
             'chat': chat,
+            'feedback': config.on_feedback is not None,
         }
         self.inspector = inspector
         self.session = ChatSession(engine, config, lambda: capture_page(client, self.session.config), self._send_turn,
@@ -73,6 +75,7 @@ class GlimpsePanel(Element, component='panel.js'):
         self.on('glimpse_inspect', lambda event: self._inspect(event.args.get('id')))
         self.on('glimpse_reveal', lambda event: self.reveal(event.args.get('turn'), event.args.get('id')))
         self.on('glimpse_undo', self._undo)
+        self.on('glimpse_feedback', self._rate)
         self.on('glimpse_approve', lambda event: self.session.resolve_approval(event.args.get('id'),
                                                                               event.args.get('approved')))
         # The stream stops when the client is gone for good, not on a brief reconnect (NFR-2).
@@ -126,13 +129,16 @@ class GlimpsePanel(Element, component='panel.js'):
 
     def _view_actions(self, page: Any) -> list[Any]:
         allowed = self.session.config.view_actions
-        return view_actions(self.client, page, allowed) if allowed else []
+        return [*view_actions(self.client, page, allowed), *control_actions(self.client, page, allowed)] if allowed else []
 
     async def _screenshot(self, snapshot: ElementSnapshot, longest: int) -> Image:
         return await capture_element(self.client, snapshot, longest, self.session.config.exclude_fields)
 
     async def _undo(self, event: Any) -> None:
         await self.session.undo(event.args.get('turn'), event.args.get('index'))
+
+    async def _rate(self, event: Any) -> None:
+        await self.session.rate(event.args.get('turn'), event.args.get('rating'), event.args.get('comment', ''))
 
     async def _run_in_page(self, call: Callable[[], Awaitable[Any]]) -> Any:
         """Run an action inside this page's layout, so that elements it creates, such as a notification, land here."""

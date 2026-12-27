@@ -10,7 +10,7 @@ A NiceGUI maintainer confirmed the status of `props`, `classes`, `style`, `Slot.
 | `client.run_javascript()`, `client.on_delete()`, `app.on_connect()` | The probe, cancelling on close, module-level attach | Public |
 | `element.slots`, `slot.children`, `element.parent_slot`, `element.descendants()`, `element.visible` | The walk, finding a nearby label | Public attributes, lightly documented |
 | `element.html_id` | Scrolling to a cited element | Public |
-| `ui.table.rows`, `.columns`, `.selected`, `.pagination`, `.filter`, `ui.aggrid.options`, `ui.echart.options`, `ui.plotly.figure`, `ui.pyplot.fig`, `ui.matplotlib.figure`, `.value`, `.text`, `.content` | Reading elements, and rendering matplotlib figures for screenshots | Public |
+| `ui.table.rows`, `.columns`, `.selected`, `.pagination`, `.filter`, `ui.aggrid.options`, `ui.echart.options`, `ui.plotly.figure`, `ui.pyplot.fig`, `ui.matplotlib.figure`, `.value`, `.text`, `.content`, `.enabled` | Reading elements, setting controls, and rendering matplotlib figures for screenshots | Public |
 | `element.props` | Labels and input types. `panel.py` also sets its own props, the usual way to write a component | Public. Returns the same `Props` dict as the private `_props` |
 | `element.classes`, `element.style` | Detecting CSS-hidden content | Public. A `Classes` list and a `Style` dict, the same objects as the private attributes |
 | `Slot.get_stack()` | Telling a page function from module level, without the side effect of `ui.context` creating a script-mode client | Public but undocumented, in `_compat.py` |

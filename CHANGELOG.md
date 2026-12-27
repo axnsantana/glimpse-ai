@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **The assistant can set the page's controls.** With `view_actions=True`, a new `set_control` action sets dropdowns, radio buttons, toggles, switches, checkboxes, sliders, ranges, number and date fields, with Undo. It asks the user first, because your `on_change` runs. `glimpse.describe(element, control="view")` lets it set a control at once, and `control=False` keeps it off. If you already use `view_actions=True`, check for controls that grant a permission. See [docs/actions.md](docs/actions.md#page-controls).
+- **`ui.table` can be searched and sorted.** `sort_table` and `clear_table_filters` now work on `ui.table`, and the new `search_table` shows the rows that contain a text.
+- **Copy an answer.** Each answer has a copy button. Tables paste into a spreadsheet as cells, and a cell that would run as a formula is made harmless.
+- **Rate an answer.** `attach(on_feedback=...)` adds thumbs up and down with an optional comment, and calls your function with a `glimpse.Feedback`.
+
 ## 0.8.2 (2026-12-23)
 
 - **Fixed: `zoom_map` said the map did not move when it had.** This happened when the model asked for a zoom the map rounds, such as 6.5, or one outside the map's own limits. The assistant now waits for the zoom the map settles on, and says which one it is.
