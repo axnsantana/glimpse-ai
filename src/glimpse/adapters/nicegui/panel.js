@@ -31,7 +31,7 @@ button:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2
 .panel { position: fixed; top: 0; right: 0; bottom: 0; width: var(--width); max-width: 100vw; display: flex;
   flex-direction: column; background: var(--bg); border-left: 1px solid var(--line);
   box-shadow: -4px 0 18px rgba(0,0,0,.08); }
-.panel[hidden], .launcher[hidden] { display: none; }
+.panel[hidden], .launcher[hidden], .comment[hidden] { display: none; }
 .grip { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: ew-resize; touch-action: none; z-index: 1; }
 .grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; }
 .grip:hover::after, .grip:focus-visible::after, .grip.dragging::after { background: var(--accent); }
@@ -118,6 +118,16 @@ header h2 { margin: 0; flex: 1; font-size: 15px; font-weight: 600; }
 .undo { padding: 2px 8px; border-radius: 10px; color: var(--accent); font-size: 12px; text-decoration: underline; }
 .undo:disabled { opacity: .5; cursor: default; }
 
+.toolbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; color: var(--fg-soft); }
+.tool { display: inline-flex; align-items: center; gap: 4px; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 6px; color: var(--fg-soft); }
+.tool:hover { background: var(--bg-hover); color: var(--fg); }
+.tool[aria-pressed="true"] { background: var(--mark); color: var(--accent); }
+.tool svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.comment { flex-basis: 100%; display: flex; gap: 6px; align-items: flex-end; margin-top: 4px; }
+.comment textarea { min-height: 34px; padding: 6px 8px; font-size: 13px; }
+.comment button { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--fg); }
+.comment button:hover { background: var(--bg-hover); }
+
 details { font-size: 12.5px; color: var(--fg-soft); }
 summary { cursor: pointer; }
 .inspection { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
@@ -159,6 +169,74 @@ function make(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+const ICONS = {
+  copy: "M9 9h11v11H9z M5 15H4V4h11v1",
+  up: "M7 11v9H3v-9z M7 11l4-8c1.7 0 3 1.3 3 3v3h5a2 2 0 0 1 2 2.3l-1.2 7a2 2 0 0 1-2 1.7H7",
+  down: "M17 13V4h4v9z M17 13l-4 8c-1.7 0-3-1.3-3-3v-3H5a2 2 0 0 1-2-2.3l1.2-7a2 2 0 0 1 2-1.7H17",
+};
+
+function icon(name) {
+  const space = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(space, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(space, "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.appendChild(path);
+  return svg;
+}
+
+// An answer as plain text and as HTML. Both come from the sanitized blocks, so a paste holds only what the panel
+// showed. Citations are left out, as they mean nothing outside the page. A table is tab-separated in the text.
+const inlineText = (nodes) => nodes.map((node) => (node.t === "ref" ? "" : node.c ? inlineText(node.c) : node.v)).join("");
+const tidy = (text) => text.replace(/[ \t]+([.,;:!?)])/g, "$1").replace(/[ \t]{2,}/g, " ").trim();
+const cellText = (nodes) => tidy(inlineText(nodes));
+// A pasted cell that starts like a formula would run in a spreadsheet, and a formula can send data out. An
+// apostrophe keeps it as text. Plain signed numbers stay as they are.
+const isFormula = (text) => /^[=@]/.test(text) || (/^[+-]/.test(text) && !/^[+-][\d.,\s]*%?$/.test(text));
+const tableCell = (nodes) => {
+  const text = cellText(nodes);
+  return isFormula(text) ? `'${text}` : text;
+};
+
+function blockText(block) {
+  switch (block.t) {
+    case "code":
+      return block.v;
+    case "hr":
+      return "---";
+    case "ul":
+      return block.items.map((item) => `- ${cellText(item)}`).join("\n");
+    case "ol":
+      return block.items.map((item, index) => `${index + 1}. ${cellText(item)}`).join("\n");
+    case "table":
+      return [block.head, ...block.rows].map((row) => row.map(tableCell).join("\t")).join("\n");
+    default:
+      return cellText(block.c || []);
+  }
+}
+
+function writeClipboard(text, html) {
+  // The copy event carries both formats and, unlike navigator.clipboard, also works on a page served over plain HTTP.
+  let written = false;
+  const fill = (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    event.clipboardData.setData("text/plain", text);
+    event.clipboardData.setData("text/html", html);
+    written = true;
+  };
+  document.addEventListener("copy", fill, true);
+  try {
+    document.execCommand("copy");
+  } catch (e) { /* reported below */ } finally {
+    document.removeEventListener("copy", fill, true);
+  }
+  if (written) return Promise.resolve();
+  if (!navigator.clipboard) return Promise.reject(new Error("no clipboard"));
+  return navigator.clipboard.writeText(text);
 }
 
 export default {
@@ -553,9 +631,93 @@ export default {
         }
         answer.appendChild(meta);
       }
+      if (["done", "stopped"].includes(turn.status) && turn.blocks.length && !turn.agent) {
+        answer.appendChild(this.updateToolbar(turn, nodes));
+      }
       if (this.config.inspector && !["reading", "thinking", "streaming"].includes(turn.status) && turn.tokens !== null) {
         answer.appendChild(details || this.buildDetails(turn, nodes));
       }
+    },
+    toolButton(name, label) {
+      const button = make("button", `tool ${name}`);
+      button.type = "button";
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.appendChild(icon(name));
+      return button;
+    },
+    updateToolbar(turn, nodes) {
+      // Built once for each answer and kept, so that a comment being typed survives the answer being drawn again.
+      if (!nodes.toolbar) nodes.toolbar = this.buildToolbar(turn, nodes);
+      const { bar, copy, thumbs, status, comment } = nodes.toolbar;
+      copy.onclick = () => this.copyAnswer(turn, copy, status);
+      if (thumbs) {
+        const { rating, comment: said, failed } = turn.feedback;
+        for (const [name, button] of Object.entries(thumbs)) button.setAttribute("aria-pressed", String(rating === name));
+        comment.hidden = !rating || Boolean(said);
+        status.textContent = failed ? "Your feedback could not be sent." : said ? "Thanks for your feedback." : "";
+      }
+      return bar;
+    },
+    buildToolbar(turn, nodes) {
+      const bar = make("div", "toolbar");
+      const copy = this.toolButton("copy", "Copy answer");
+      bar.appendChild(copy);
+      const status = make("span", "tool-status");
+      status.setAttribute("role", "status");
+      let thumbs = null;
+      let comment = null;
+      if (this.config.feedback && turn.rateable) {
+        thumbs = { up: this.toolButton("up", "Good answer"), down: this.toolButton("down", "Bad answer") };
+        const send = (rating, text) => this.$emit("glimpse_feedback", { turn: turn.id, rating, comment: text });
+        comment = make("div", "comment");
+        comment.hidden = true;
+        const box = make("textarea");
+        box.rows = 1;
+        box.maxLength = 2000;
+        box.placeholder = "Add a comment (optional)";
+        box.setAttribute("aria-label", "Comment on this answer");
+        const submit = () => {
+          const rating = Object.keys(thumbs).find((name) => thumbs[name].getAttribute("aria-pressed") === "true");
+          if (rating && box.value.trim()) send(rating, box.value.trim());
+        };
+        for (const type of ["keydown", "keyup"]) {
+          box.addEventListener(type, (event) => {
+            event.stopPropagation();
+            if (type === "keydown" && event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+              event.preventDefault();
+              submit();
+            }
+          });
+        }
+        const done = make("button", "", "Send comment");
+        done.type = "button";
+        done.addEventListener("click", submit);
+        comment.append(box, done);
+        for (const [name, button] of Object.entries(thumbs)) {
+          button.addEventListener("click", () => {
+            if (button.getAttribute("aria-pressed") !== "true") send(name, box.value.trim());
+          });
+          bar.appendChild(button);
+        }
+      }
+      bar.appendChild(status);
+      if (comment) bar.appendChild(comment);
+      return { bar, copy, thumbs, status, comment };
+    },
+    copyAnswer(turn, button, status) {
+      const body = make("div");
+      for (const block of turn.blocks) body.appendChild(this.renderBlock(block, new Map()));
+      for (const chip of body.querySelectorAll(".ref")) chip.remove();
+      for (const cell of body.querySelectorAll("td, th")) if (isFormula(cell.textContent.trim())) cell.prepend("'");
+      const html = new XMLSerializer().serializeToString(body);
+      const text = turn.blocks.map(blockText).join("\n\n");
+      const say = (message) => {
+        status.textContent = message;
+        clearTimeout(button.timer);
+        button.timer = setTimeout(() => { if (status.textContent === message) status.textContent = ""; }, 2000);
+      };
+      writeClipboard(text, html).then(() => say("Copied"), () => say("Could not copy"));
     },
     renderActions(actions, turnId) {
       const words = { done: "Done", undone: "Undone", declined: "Declined", expired: "Not approved in time", failed: "Failed",

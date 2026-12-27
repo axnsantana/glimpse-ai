@@ -8,6 +8,7 @@ from typing import Any
 
 from .actions import BUILTIN_VIEW_ACTIONS, Action, ActionRecord
 from .events import Usage
+from .feedback import Feedback
 from .serialize import Serializer, text_serializer
 from .tokens import estimate_tokens
 
@@ -70,6 +71,8 @@ class GlimpseConfig:
     """Runs on each image before it is sent: (bytes, ElementSnapshot) -> bytes, or None to withhold it."""
     vision: bool | None = None
     """Whether the model takes images. None asks the engine, which knows the common cloud models."""
+    on_feedback: Callable[[Feedback], Any] | None = None
+    """Called when the user rates an answer. None shows no thumbs."""
     mcp: str | None = None
     """None (off), "token" or "dev": outside agents may use the page through glimpse[mcp]."""
 

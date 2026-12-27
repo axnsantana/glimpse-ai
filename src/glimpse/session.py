@@ -36,6 +36,7 @@ from .events import (
     ToolCallStart,
     Usage,
 )
+from .feedback import MAX_COMMENT_CHARS, RATINGS, Feedback
 from .followups import DEFAULT_FOLLOW_UPS, FOLLOW_UPS_EVENT, clean_follow_ups, split_follow_ups
 from .images import Image, ImageError
 from .page import ElementSnapshot, PageContext
@@ -79,6 +80,8 @@ class Turn:
     usage: Usage | None = None
     question_sent: str = ''
     """The question after redaction and budgeting, which is what the engine and history get."""
+    trace_context: Any = None
+    """The OpenTelemetry span context of this answer, so a later rating joins its trace."""
     removed_images: int = 0
     blocked_links: int = 0
     actions: list[ActionRecord] = field(default_factory=list)
@@ -104,6 +107,10 @@ class Turn:
     follow_ups_sent: bool = False
     """The engine sent its follow-ups as an event, so a block in the text does not replace them."""
 
+    feedback: Feedback | None = None
+    """What the user said about this answer, once on_feedback has it."""
+    feedback_failed: bool = False
+
     def sources(self) -> list[dict[str, str]]:
         """Elements this answer used: those it cited, then those its tools read (UI-7)."""
         if self.page is None:
@@ -116,6 +123,11 @@ class Turn:
                 sources.append({'id': element.id, 'label': _source_label(element), 'kind': element.kind,
                                 'dom': element.dom_id, 'reveal': element.reveal is not None})
         return sources
+
+    @property
+    def rateable(self) -> bool:
+        """Whether the user can rate this answer. One from before a reload is shown, but its text is gone."""
+        return self.status == 'done' and bool(self.text) and not self.agent and not self.restored
 
     def view(self) -> dict[str, Any]:
         """Everything the browser needs to draw this turn. Holds no raw model output."""
@@ -134,6 +146,9 @@ class Turn:
             'agent': self.agent,
             'restored': self.restored,
             'follow_ups': self.follow_ups if self.status == 'done' else [],
+            'rateable': self.rateable,
+            'feedback': {'rating': self.feedback.rating if self.feedback else '',
+                         'comment': self.feedback.comment if self.feedback else '', 'failed': self.feedback_failed},
             'actions': self.restored_actions or [
                 {'label': record.label, 'status': record.status, 'level': record.level,
                  'arguments': [[name, value] for name, value in _shown_arguments(record)],
@@ -237,6 +252,7 @@ class ChatSession:
         self.total_cost = 0.0
         self._task: asyncio.Task | None = None
         self._last_render = 0.0
+        self._feedback_key = secrets.token_hex(8)
         self._telemetry: SessionTelemetry | None = None
         if config.telemetry is not None:
             try:
@@ -547,6 +563,31 @@ class ChatSession:
         elif done:
             self.history += [Message('user', question), Message('assistant', f'[No answer: {turn.status}]{done}')]
 
+    async def rate(self, turn_id: Any, rating: Any, comment: Any = '') -> bool:
+        """The user rated an answer, or added a comment to a rating. Passes it to on_feedback."""
+        hook = self.config.on_feedback
+        turn = next((turn for turn in self.turns if turn.id == turn_id), None)
+        if hook is None or turn is None or not turn.rateable or rating not in RATINGS or not isinstance(comment, str):
+            return False
+        redact = self.config.redact or (lambda text: text)
+        feedback = Feedback(
+            id=f'{self._feedback_key}-{turn.id}', rating=rating, question=turn.question_sent or redact(turn.question),
+            answer=turn.text, comment=redact(comment.strip()[:MAX_COMMENT_CHARS]), path=turn.page.url if turn.page else '')
+        try:
+            result = hook(feedback)
+            if inspect.isawaitable(result):
+                await result
+            turn.feedback_failed = False
+        except Exception:
+            log.exception('Glimpse on_feedback hook failed')
+            turn.feedback_failed = True
+        if self._telemetry is not None:
+            self._telemetry.feedback(turn, feedback, ok=not turn.feedback_failed)
+        if not turn.feedback_failed:
+            turn.feedback = feedback
+        self.on_turn(turn)
+        return not turn.feedback_failed
+
     # Screenshots (CAP-8). The checks live here, in the function behind both look_at and page.capture(),
     # so neither the model nor a custom engine can get an image of an element the developer did not allow.
 
@@ -668,6 +709,7 @@ class ChatSession:
         # The model's arguments are already checked against the schema. A copy is what the user approves
         # and what runs, so nothing can change them in between.
         arguments = copy.deepcopy(arguments)
+        action = action.for_call(arguments)
         if not turn.agent and len(turn.actions) >= self.config.max_actions_per_answer:
             self._record(turn, action, arguments, 'limit', result='Too many actions in one answer.')
             raise ToolInputError(f'This answer has already used its {self.config.max_actions_per_answer} actions. '

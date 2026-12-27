@@ -365,10 +365,11 @@ glimpse.attach(<span class="hl">engine=my_engine</span>)</pre>
   <h2>It can act, look and work with your agents, when you allow it</h2>
   <p>Each of these is off until you turn it on in <code>attach()</code>.</p>
   <dl class="engines">
-    <dt>Page actions</dt><dd><code>view_actions=True</code> lets the assistant filter and sort a grid, zoom a chart by its labels or dates, move a map and open tabs, each with Undo. Mark your own functions with <code>@glimpse.action</code>, and anything beyond a change to the view waits for the user to click Allow. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md">Page actions</a></dd>
+    <dt>Page actions</dt><dd><code>view_actions=True</code> lets the assistant filter and sort a table, set the page’s controls, zoom a chart by its labels or dates, move a map and open tabs, each with Undo. Mark your own functions with <code>@glimpse.action</code>, and anything beyond a change to the view waits for the user to click Allow. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/actions.md">Page actions</a></dd>
     <dt>Screenshots</dt><dd><code>screenshots="unreadable"</code> lets it look at an image of a map, a 3D scene or a matplotlib chart it cannot read as data, with withheld parts painted over. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/screenshots.md">Screenshots</a></dd>
     <dt>Your agents</dt><dd><code>mcp=True</code> lets Claude Code, Claude Desktop or Cursor use a tab the user paired from the panel, with the same tools, approval cards and Undo. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/mcp.md">Agents through MCP</a></dd>
     <dt>Telemetry</dt><dd><code>telemetry=True</code> sends one OpenTelemetry trace per question, plus metrics for tokens, cost and durations, with no page text unless you ask for it. <a href="https://github.com/axnsantana/glimpse-ai/blob/main/docs/observability.md">Observability</a></dd>
+    <dt>Feedback</dt><dd><code>on_feedback=</code> adds thumbs up and down under each answer, with a comment, and hands them to your function.</dd>
     <dt>History</dt><dd><code>keep_history=True</code> keeps the conversation when the user reloads the page in the same browser tab.</dd>
   </dl>
 </section>

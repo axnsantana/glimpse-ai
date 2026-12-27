@@ -66,11 +66,12 @@ Under each answer, open **What the assistant saw**. It shows exactly what was se
 | `suggestions=` | Starter questions shown in an empty conversation |
 | `follow_ups=` | Up to 3 questions the user might ask next, shown as buttons under the latest answer. On by default. Pass a number for more or fewer, or `False` for none |
 | `keep_history=True` | Keep the conversation when the user reloads the page in the same browser tab, up to 20 questions or the number you pass. It stays in server memory for that tab |
+| `on_feedback=` | Adds thumbs up and down under each answer, with an optional comment. Your function gets a `glimpse.Feedback` ([below](#collect-feedback)) |
 | `on_usage=`, `pricing=`, `max_session_tokens=`, `max_session_cost=` | Track and limit spending |
 | `system_prompt=` | Replaces the built-in system prompt exactly. Add `glimpse.follow_up_rules()` to yours to keep follow-up questions |
 | `push=False` | Overlay the page instead of making room for the panel |
 | `width=` | The panel's starting width, 400 pixels by default. The user can drag its left edge to resize it, and the browser remembers the width. `resizable=False` turns that off |
-| `view_actions=True` | Let the assistant filter and sort grids, zoom charts, move maps and open tabs, each with Undo ([actions.md](actions.md)) |
+| `view_actions=True` | Let the assistant filter and sort tables, set controls, zoom charts, move maps and open tabs, each with Undo ([actions.md](actions.md)) |
 | `actions=` | Your own functions marked with `@glimpse.action`. Anything beyond a change to the view waits for the user to approve it ([actions.md](actions.md)) |
 | `screenshots=` | `"unreadable"` lets the assistant look at an image of a map, a 3D scene or another widget it cannot read as data ([screenshots.md](screenshots.md)) |
 | `telemetry=True` | OpenTelemetry traces and metrics, with no page text by default ([observability.md](observability.md)) |
@@ -82,8 +83,22 @@ Under each answer, open **What the assistant saw**. It shows exactly what was se
 
 ```python
 glimpse.describe(chart, id='nps', description='Q3 used a new vendor.', value=lambda: {'target': 45})
+glimpse.describe(region_select, control='allow')  # with view_actions=True, set it without asking
 glimpse.exclude(secret_card)
 ```
+
+## Collect feedback
+
+Every answer has a copy button. Pass `on_feedback=` to also ask whether the answer was good:
+
+```python
+async def save(feedback: glimpse.Feedback) -> None:
+    await db.save(feedback.id, feedback.rating, feedback.comment, feedback.question, feedback.answer)
+
+glimpse.attach(on_feedback=save)
+```
+
+`rating` is `"up"` or `"down"`. The function runs when the user presses a thumb, and again with the same `id` if they add a comment or change their mind, so save by `id`. If it raises, the panel says the feedback was not saved. Glimpse keeps no copy. With `telemetry=` on, ratings are also in your traces and metrics ([observability.md](observability.md#user-feedback)).
 
 ## Next
 

@@ -11,13 +11,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from .actions import Action, ActionError, ActionRecord, Undoable, action
 from .config import GlimpseConfig, Pricing
 from .engine import Engine, EngineError, Message
 from .engines import AdkEngine, CouncilEngine, DirectEngine, LangGraphEngine, OfflineEngine
 from .events import Usage
+from .feedback import Feedback
 from .followups import FOLLOW_UPS_EVENT, follow_up_rules
 from .images import Image, ImageError, ToolResult
 from .page import ElementSnapshot, PageContext, Series, TableData
@@ -43,6 +44,7 @@ __all__ = [
     'ElementSnapshot',
     'Engine',
     'EngineError',
+    'Feedback',
     'GlimpseConfig',
     'Image',
     'ImageError',
@@ -110,6 +112,7 @@ def describe(
     value: Any = None,
     available: bool | Callable[[], bool] = True,
     screenshot: bool | None = None,
+    control: Literal['allow', 'ask', False] | None = None,
 ) -> Any:
     """Add what the screen cannot show to one element. All of this is extractable by end users (SEC-6).
 
@@ -120,11 +123,16 @@ def describe(
     :param available: False withholds the element. A function lets it come and go
     :param screenshot: True lets the assistant see an image of this element, even with screenshots off on attach().
         False never sends an image of it. None follows attach(screenshots=...)
+    :param control: for an input such as ui.select, with attach(view_actions=...). "allow" says that changing it only
+        changes what the user sees, so the assistant may do it without asking. "ask", the default, asks the user first.
+        False never lets the assistant change it. Changing a control runs your on_change code
     :return: the element
     """
+    if control is not None and control is not False and control not in ('allow', 'ask'):
+        raise ValueError(f'control must be "allow", "ask" or False, got {control!r}.')
     meta = dict(getattr(element, '_glimpse_meta', {}))
     meta.update({'id': id, 'label': label, 'description': description, 'value': value, 'available': available,
-                 'screenshot': screenshot})
+                 'screenshot': screenshot, 'control': control})
     element._glimpse_meta = meta
     return element
 

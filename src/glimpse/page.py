@@ -128,6 +128,11 @@ class ElementSnapshot:
     """The adapter's own reference to the element, such as its NiceGUI ID, for view actions. Never sent to a model."""
     screenshot: bool | None = None
     """The developer's choice for this element: True allows images of it, False never. None follows screenshots=."""
+    control: str | bool | None = None
+    """The developer's choice for a control: "allow" lets the assistant change it without asking, False never lets it.
+    None and "ask" ask the user first."""
+    choices: list[Any] | None = field(default=None, repr=False, compare=False)
+    """The raw values behind options, in the same order, for set_control. Never sent to a model."""
     can_look: bool = False
     """Whether the look_at tool can show this element now. Set for each request, never by an adapter."""
 

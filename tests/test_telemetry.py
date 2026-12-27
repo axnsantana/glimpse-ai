@@ -25,6 +25,7 @@ from glimpse.engines.direct import RoundResult, ToolCall
 from glimpse.events import TextMessageContent
 from glimpse.telemetry import INSTALL_MESSAGE, resolve_telemetry
 
+from .helpers import RecordingEngine
 from .test_council import RoleProvider, says
 from .test_engines import ScriptedProvider
 
@@ -577,3 +578,48 @@ async def test_an_undo_after_the_answer_is_its_own_span_linked_to_the_action():
     assert undo.attributes['gen_ai.conversation.id'] == traces.root().attributes['gen_ai.conversation.id']
     statuses = {point.attributes['glimpse.action.status']: point.value for point in traces.metrics()['glimpse.actions']}
     assert statuses == {'done': 1, 'undone': 1}
+
+
+@pytest.mark.parametrize('content', ['none', 'redacted'])
+async def test_a_rating_joins_the_trace_of_its_answer(content):
+    traces = Traces()
+    session = make_rated_session(traces, lambda feedback: None, content=content)
+    await session.ask('Q')
+    turn = session.turns[-1]
+    for rating, comment in [('down', ''), ('down', 'CANARY comment'), ('up', 'CANARY comment')]:
+        assert await session.rate(turn.id, rating, comment)
+    spans = traces.named('glimpse.feedback')
+    root = traces.root()
+    assert {(span.context.trace_id, span.parent.span_id) for span in spans} == {
+        (root.context.trace_id, root.context.span_id)}
+    assert [span.attributes['gen_ai.evaluation.score.value'] for span in spans] == [0.0, 0.0, 1.0]
+    assert [span.attributes['glimpse.feedback.has_comment'] for span in spans] == [False, True, True]
+    assert len({span.attributes['glimpse.feedback.id'] for span in spans}) == 1
+    (event,) = spans[-1].events
+    assert event.name == 'gen_ai.evaluation.result' and event.attributes['gen_ai.evaluation.score.label'] == 'up'
+    assert (CANARY in traces.everything_recorded()) is (content == 'redacted')
+    counts = {point.attributes['gen_ai.evaluation.score.label']: point.value
+              for point in traces.metrics()['glimpse.feedback']}
+    assert counts == {'down': 1, 'up': 1}, 'a comment on the same rating is not counted again'
+
+
+@pytest.mark.allow_error_logs
+async def test_a_rating_the_app_could_not_save_is_marked_and_not_counted():
+    def fail(feedback):
+        raise RuntimeError('database is down')
+
+    traces = Traces()
+    session = make_rated_session(traces, fail)
+    await session.ask('Q')
+    assert not await session.rate(session.turns[-1].id, 'up')
+    (span,) = traces.named('glimpse.feedback')
+    assert span.attributes['error.type'] == 'feedback_failed'
+    assert 'glimpse.feedback' not in traces.metrics()
+
+
+def make_rated_session(traces: Traces, on_feedback, **options) -> ChatSession:
+    async def capture():
+        return PageContext(title='T')
+
+    config = GlimpseConfig(telemetry=traces.settings(**options), on_feedback=on_feedback)
+    return ChatSession(RecordingEngine('Fine.'), config, capture, lambda turn: None)

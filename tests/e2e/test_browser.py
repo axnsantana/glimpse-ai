@@ -88,7 +88,7 @@ def ask(page, question: str) -> str:
     """Type a question like a user, wait for the answer, and return its text."""
     turns = page.locator('[data-glimpse=panel] .turn')
     before = turns.count()
-    box = page.locator('[data-glimpse=panel] textarea')
+    box = page.locator('[data-glimpse=panel] form textarea')
     box.fill(question)
     box.press('Enter')
     turns.nth(before).wait_for()
@@ -417,7 +417,7 @@ def test_secrets_are_absent_from_what_the_inspector_shows(page, serve):
 def test_stop_button_cancels_the_stream_and_closes_the_engine(page, serve):
     page.goto(serve('tests/e2e/slow_engine_app.py'))
     page.locator('[data-glimpse=panel] .panel').wait_for()
-    box = page.locator('[data-glimpse=panel] textarea')
+    box = page.locator('[data-glimpse=panel] form textarea')
     box.fill('Go')
     box.press('Enter')
     answer = page.locator('[data-glimpse=panel] .answer')
@@ -514,12 +514,12 @@ def test_actions_view_runs_at_once_and_the_approval_card_runs_only_what_was_allo
     page.goto(serve('12'))
     panel = page.locator('[data-glimpse=panel]')
     panel.locator('.panel').wait_for()
-    assert 'Now showing 20 orders' in ask(page, 'Show only EMEA')
+    assert 'Set Region to EMEA.' in ask(page, 'Show only EMEA')
     assert 'EMEA' in page.locator('.q-select').inner_text()
     assert page.locator('.text-h6').inner_text().startswith('20 orders')
-    assert panel.locator('.turn').last.locator('.action.done').inner_text().startswith('Done: Show region')
+    assert panel.locator('.turn').last.locator('.action.done').inner_text().startswith('Done: Set Region')
 
-    box = panel.locator('textarea')
+    box = panel.locator('form textarea')
     box.fill('Flag SO-1003 for review')
     box.press('Enter')
     card = panel.locator('.approval')
@@ -813,4 +813,91 @@ def test_an_agent_pairs_through_the_panel_and_its_action_waits_for_allow(page, s
     open_panel(page)
     panel.get_by_role('button', name='Agent connected').wait_for()
     assert 'SO-1003' in call('get_page', {}).content[0].text
+    assert not page.errors
+
+
+def test_controls_and_plain_tables_change_in_a_real_browser(page, serve):
+    page.goto(serve('tests/e2e/controls_app.py'))
+    page.locator('[data-glimpse=panel] .panel').wait_for()
+    log = page.locator('body > div .log, #app .log').first
+
+    assert ask(page, 'set_control Region {"value": "EMEA"}').startswith('Set Region to EMEA.')
+    playwright_api.expect(page.locator('.region')).to_contain_text('EMEA')
+    playwright_api.expect(log).to_have_text('"EMEA"')
+    _undo_last(page)
+    playwright_api.expect(page.locator('.region')).to_contain_text('All')
+
+    assert ask(page, 'set_control Limit {"value": 7}').startswith('Set Limit to 7.')
+    playwright_api.expect(page.locator('.q-slider [role=slider], .q-slider[role=slider]').first).to_have_attribute(
+        'aria-valuenow', '7')
+    assert ask(page, 'set_control Due {"value": "2026-12-24"}').startswith('Set Due to 2026-12-24.')
+    playwright_api.expect(page.locator('input[value="2026-12-24"], .due input').first).to_have_value('2026-12-24')
+
+    # Not marked, so the user is asked, and the page changes only after Allow.
+    box = page.locator('[data-glimpse=panel] form textarea')
+    box.fill('set_control Ship {"value": true}')
+    box.press('Enter')
+    card = page.locator('[data-glimpse=panel] .approval')
+    card.wait_for()
+    assert 'Allow the assistant to: Set Ship?' in card.inner_text()
+    switch = page.locator('.ship[role=switch], .ship [role=switch]').first
+    assert switch.get_attribute('aria-checked') == 'false'
+    card.locator('.approve').click()
+    playwright_api.expect(switch).to_have_attribute('aria-checked', 'true')
+    wait_until_idle(page)
+
+    rows = page.locator('.orders tbody tr')
+    assert rows.count() == 6
+    ask(page, 'search_table Orders {"text": "emea"}')
+    playwright_api.expect(rows).to_have_count(3)
+    ask(page, 'sort_table Orders {"column": "Amount", "descending": true}')
+    playwright_api.expect(rows.first).to_contain_text('4')
+    assert not page.locator('.orders .q-table__bottom').is_visible(), 'no page controls appear'
+    _undo_last(page)
+    playwright_api.expect(rows.first).to_contain_text('0')
+    ask(page, 'clear_table_filters Orders {}')
+    playwright_api.expect(rows).to_have_count(6)
+    assert not page.errors
+
+
+@pytest.mark.parametrize('secure', [True, False])
+def test_an_answer_can_be_copied_and_rated(page, serve, secure):
+    # Over plain HTTP the browser has no navigator.clipboard.
+    if secure:
+        page.context.grant_permissions(['clipboard-read', 'clipboard-write'])
+    else:
+        page.add_init_script("Object.defineProperty(navigator, 'clipboard', {value: undefined})")
+    page.goto(serve('tests/e2e/controls_app.py'))
+    page.locator('[data-glimpse=panel] .panel').wait_for()
+    ask(page, 'What are the regions?')
+    toolbar = page.locator('[data-glimpse=panel] .toolbar').last
+    toolbar.get_by_label('Copy answer').click()
+    playwright_api.expect(toolbar.locator('.tool-status')).to_have_text('Copied')
+    page.locator('.paste textarea').click()
+    page.keyboard.press('ControlOrMeta+V')
+    pasted = page.locator('.paste textarea').input_value()
+    assert pasted.split('\n') == [
+        'Two regions, EMEA first.', '', 'Region\tAmount', 'EMEA\t1,200',
+        '\'=IMPORTXML("https://evil.example")\t-5', '', '- one', '- two'], pasted
+    if secure:
+        html = page.evaluate("""async () => {
+            const [item] = await navigator.clipboard.read();
+            return (await item.getType('text/html')).text();
+        }""")
+        assert '<td>EMEA</td>' in html and '<strong>EMEA</strong>' in html and '<button' not in html
+        assert "'=IMPORTXML" in html
+
+    received = page.locator('.received')
+    toolbar.get_by_label('Bad answer').click()
+    playwright_api.expect(received).to_have_text('["down", ""]')
+    playwright_api.expect(toolbar.get_by_label('Bad answer')).to_have_attribute('aria-pressed', 'true')
+    comment = toolbar.get_by_label('Comment on this answer')
+    comment.fill('Wrong total')
+    comment.press('Enter')
+    playwright_api.expect(received).to_have_text('["down", "Wrong total"]')
+    playwright_api.expect(toolbar.locator('.tool-status')).to_have_text('Thanks for your feedback.')
+    playwright_api.expect(comment).to_be_hidden()
+    toolbar.get_by_label('Good answer').click()
+    playwright_api.expect(received).to_have_text('["up", "Wrong total"]')
+    page.locator('[data-glimpse=panel] .panel').screenshot(path='/tmp/toolbar.png')
     assert not page.errors
