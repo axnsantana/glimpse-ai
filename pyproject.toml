@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "glimpse-ai"
-version = "0.8.2"
+version = "0.9.0"
 description = "Add an AI assistant that can see the page to your NiceGUI app, in one line."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -36,7 +36,8 @@ vertex = ["anthropic[vertex]>=2.3,<3", "google-genai>=2.34,<3"]
 gemini = ["google-genai>=2.34,<3"]
 # History in Google Cloud Storage: attach(history="gs://...").
 gcs = ["gcsfs>=2025.3"]
-otel = ["opentelemetry-api>=1.30"]
+# 1.45.2 fixes CVE-2026-114603 and CVE-2026-126360, in parts Glimpse does not use but an app's tracing might.
+otel = ["opentelemetry-api>=1.45.2"]
 mcp = ["mcp>=2.4,<3"]
 adk = ["google-adk>=2.14,<3"]
 # ADK with LiteLlm, for models on any OpenAI-compatible API, such as Neuralwatt. 1.84 is past the compromised

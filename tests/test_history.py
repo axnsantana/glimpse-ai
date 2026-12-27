@@ -93,8 +93,8 @@ def test_files_hold_no_user_id_and_a_copied_folder_works(tmp_path):
 
     store = FileHistory(tmp_path / 'one')
     store.save('ana@example.com', conversation(1))
-    names = ' '.join(str(path) for path in (tmp_path / 'one').rglob('*'))
-    assert 'ana' not in names.removeprefix(str(tmp_path)) and 'example.com' not in names
+    names = ' '.join(str(path.relative_to(tmp_path)) for path in (tmp_path / 'one').rglob('*'))
+    assert 'ana' not in names and 'example.com' not in names
     shutil.copytree(tmp_path / 'one', tmp_path / 'two')
     assert [item.title for item in FileHistory(tmp_path / 'two').list('ana@example.com', '/')] == ['Question 1']
 

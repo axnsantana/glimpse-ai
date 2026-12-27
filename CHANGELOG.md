@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (2026-12-27)
 
 - **The assistant can set the page's controls.** With `view_actions=True`, a new `set_control` action sets dropdowns, radio buttons, toggles, switches, checkboxes, sliders, ranges, number and date fields, with Undo. It asks the user first, because your `on_change` runs. `glimpse.describe(element, control="allow")` lets it set a control at once, and `control=False` keeps it off. If you already use `view_actions=True`, check for controls that grant a permission. See [docs/actions.md](docs/actions.md#page-controls).
 - **`ui.table` can be searched and sorted.** `sort_table` and `clear_table_filters` now work on `ui.table`, and the new `search_table` shows the rows that contain a text.
@@ -20,6 +20,7 @@
 - **Fixed: an answer could end with an internal note.** After page actions, some models copied Glimpse's own record of them, such as `[Actions in this answer: set_control(...): done]`, into their answer. It is now taken out before the answer is shown, copied, rated or saved.
 - **Names instead of ids.** The approval card and the list of finished actions name the table, chart or map an action is for, such as `element: Orders`, where they showed an internal id. `ActionRecord` has the name as `target`, and still has the id in `arguments`.
 - **`keep_history=` tells addresses with another query apart on every page.** Before, it did so only on `/`.
+- `glimpse-ai[otel]` needs `opentelemetry-api` 1.45.2 or later, which fixes two denial-of-service bugs in reading trace headers.
 
 ## 0.8.2 (2026-12-23)
 

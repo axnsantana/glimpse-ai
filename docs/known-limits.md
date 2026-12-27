@@ -1,6 +1,6 @@
 # Known limits
 
-This is version 0.8, and these are the limits we know of.
+This is version 0.9, and these are the limits we know of.
 
 ## How far it has been tested
 
@@ -83,7 +83,7 @@ This is version 0.8, and these are the limits we know of.
 
 ## Tokens
 
-- Prompt caching with Claude was checked with a scripted client, not yet with a real model, so the saving in [models.md](models.md) is not measured.
+- The saving from prompt caching in [models.md](models.md) comes from one conversation with Claude Opus 5.5. Cached token counts for Gemini and ADK were only checked with simulated responses.
 - `budget=` uses an estimate unless you pass `count_tokens=`. Real requests stayed within budget in every measured case, the closest at 81% of a 6,000-token budget, but this is not a hard guarantee. See [models.md](models.md).
 - It limits input per request only. Output is limited separately, by `DirectEngine(max_output_tokens=...)`, and each tool round is its own request.
 - The direct engine's prompt and tools take about 2,100 estimated tokens, so `attach()` refuses a budget under about 5,600 for it.
