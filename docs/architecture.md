@@ -517,6 +517,7 @@ The model then sees `[gauge-15] gauge "Fuel" = 40`, with the unit under it. Set 
 | [`adapters/nicegui/panel.py`](../src/glimpse/adapters/nicegui/panel.py), [`panel.js`](../src/glimpse/adapters/nicegui/panel.js) | The panel, on the server and in the browser |
 | [`adapters/nicegui/mcp.py`](../src/glimpse/adapters/nicegui/mcp.py), [`mcp_server.py`](../src/glimpse/mcp_server.py) | Outside agents |
 | [`session.py`](../src/glimpse/session.py) | One conversation: questions, approvals, Undo, history, limits |
+| [`labels.py`](../src/glimpse/labels.py) | Every text the panel shows, and swapping them for `labels=` |
 | [`page.py`](../src/glimpse/page.py) | `PageContext`, `ElementSnapshot`, `TableData`, `Series` |
 | [`builder.py`](../src/glimpse/builder.py), [`serialize.py`](../src/glimpse/serialize.py), [`summarize.py`](../src/glimpse/summarize.py), [`tokens.py`](../src/glimpse/tokens.py) | The budget, the text format, statistics, token estimates |
 | [`prompt.py`](../src/glimpse/prompt.py), [`followups.py`](../src/glimpse/followups.py) | System prompt, fences, follow-up questions |

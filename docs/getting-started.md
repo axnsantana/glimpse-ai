@@ -70,6 +70,7 @@ Under each answer, open **What the assistant saw**. It shows exactly what was se
 | `on_usage=`, `pricing=`, `max_session_tokens=`, `max_session_cost=` | Track and limit spending |
 | `system_prompt=` | Replaces the built-in system prompt exactly. Add `glimpse.follow_up_rules()` to yours to keep follow-up questions |
 | `push=False` | Overlay the page instead of making room for the panel |
+| `labels=` | The panel's own texts in your words or your language, for everyone or by user ([labels.md](labels.md)) |
 | `width=` | The panel's starting width, 400 pixels by default. The user can drag its left edge to resize it, and the browser remembers the width. `resizable=False` turns that off |
 | `view_actions=True` | Let the assistant filter and sort tables, set controls, zoom charts, move maps and open tabs, each with Undo ([actions.md](actions.md)) |
 | `actions=` | Your own functions marked with `@glimpse.action`. Anything beyond a change to the view waits for the user to approve it ([actions.md](actions.md)) |

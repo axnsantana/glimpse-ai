@@ -901,3 +901,45 @@ def test_an_answer_can_be_copied_and_rated(page, serve, secure):
     playwright_api.expect(received).to_have_text('["up", "Wrong total"]')
     page.locator('[data-glimpse=panel] .panel').screenshot(path='/tmp/toolbar.png')
     assert not page.errors
+
+
+def test_no_english_is_left_when_every_label_is_replaced(page, serve):
+    """Labels are swapped for «», so any letter still in the panel is a text that labels= cannot reach."""
+    page.goto(serve('tests/e2e/labels_app.py'))
+    panel = page.locator('[data-glimpse=panel]')
+    panel.locator('.panel').wait_for()
+    everything = """() => {
+        const root = document.querySelector('[data-glimpse=panel]').shadowRoot.querySelector('.root');
+        const found = [];
+        const walk = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) {
+            const node = walk.currentNode;
+            if (node.closest ? node.closest('pre') : node.parentElement.closest('pre')) continue;
+            const texts = node.nodeType === 3 ? [node.data] : ['title', 'aria-label', 'placeholder'].map((name) => node.getAttribute(name));
+            for (const text of texts) if (/[a-z]{2}/i.test(text || '')) found.push(text);
+        }
+        return found;
+    }"""
+    assert page.evaluate(everything) == []
+
+    box = panel.locator('form textarea')
+    box.fill('5')
+    box.press('Enter')
+    panel.locator('.approval').wait_for()
+    # The id of the element is data, and so is the name the app gave it.
+    allowed = {'input-4'}
+    assert set(page.evaluate(everything)) - allowed == set()
+    panel.locator('.approve').click()
+    panel.locator('.toolbar').wait_for()
+    panel.locator('.tool.down').click()
+    panel.locator('.comment').wait_for()
+    panel.locator('summary').click()
+    panel.locator('.inspection pre').last.wait_for()
+    left = [text for text in page.evaluate(everything) if 'input-4' not in text]
+    assert left == []
+    assert panel.locator('.answer .note').count() == 2
+
+    panel.locator('.follow-up').click()
+    panel.locator('.error').wait_for()
+    assert [text for text in page.evaluate(everything) if 'input-4' not in text] == []
+    assert not page.errors

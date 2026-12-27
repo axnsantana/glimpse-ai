@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import logging
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from nicegui import app, ui
@@ -17,6 +17,7 @@ from ...engines import resolve_engine
 from ...events import Usage
 from ...feedback import Feedback
 from ...followups import DEFAULT_FOLLOW_UPS
+from ...labels import Labels
 from ...page import PageContext
 from ...serialize import Serializer, text_serializer
 from ...telemetry import resolve_telemetry
@@ -57,6 +58,7 @@ def attach(
     keep_history: bool | int = False,
     telemetry: Any = None,
     title: str = 'Assistant',
+    labels: Mapping[str, str] | Callable[[], Mapping[str, str]] | None = None,
     suggestions: Collection[str] = (),
     follow_ups: bool | int = True,
     width: int = 400,
@@ -126,6 +128,9 @@ def attach(
         Pass glimpse.Telemetry(content="redacted") to record what the model saw. Default: GLIMPSE_TELEMETRY.
         Needs pip install "glimpse-ai[otel]", and a TracerProvider that your app configures
     :param title: panel title
+    :param labels: other words for the panel's own texts, such as {'new_chat': 'Nuevo chat'}, or a function returning
+        them for the current user, read when the page is built. Any you leave out stay in English. The names are in
+        docs/labels.md. It does not change the language of the answers
     :param suggestions: starter questions for an empty conversation
     :param follow_ups: show up to 3 questions the user might ask next under the latest answer, as buttons that ask
         them. The model writes them at the end of its answer, so they cost no extra request. Pass a number for more
@@ -213,7 +218,10 @@ def attach(
         kept = keep_history
     else:
         raise ValueError(f'keep_history must be True, False or a number of questions, got {keep_history!r}.')
-    options = {'title': title, 'suggestions': tuple(suggestions), 'width': width, 'resizable': resizable, 'push': push,
+    if labels is not None and not callable(labels):
+        Labels(labels)  # Raises here, not on a user's visit, when a name is unknown.
+    options = {'title': title, 'labels': labels, 'suggestions': tuple(suggestions),
+               'width': width, 'resizable': resizable, 'push': push,
                'open': open,
                'inspector': inspector, 'agents': agents, 'chat': chat,
                'keep_history': kept}

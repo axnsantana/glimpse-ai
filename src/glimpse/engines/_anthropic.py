@@ -27,8 +27,6 @@ ADAPTIVE_THINKING_PREFIXES = (
 SERVER_FALLBACK_MODELS = ('claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5')
 FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 MAX_JSON_RETRIES = 2
-CACHE = {'type': 'ephemeral'}
-"""Keeps the text before it for 5 minutes, counted again from each use."""
 
 
 class AnthropicProvider:
@@ -92,7 +90,7 @@ class _AnthropicConversation:
         if provider.prompt_cache and self.system:
             # The tools come before the system prompt in the request, so this one mark stores both. Claude ignores
             # the mark when they are shorter than the model's minimum, and then charges nothing extra.
-            parameters['system'] = [{'type': 'text', 'text': self.system, 'cache_control': CACHE}]
+            parameters['system'] = [{'type': 'text', 'text': self.system, **_cache_mark()}]
         if provider.prompt_cache == 'conversation':
             # Marks the last block, so each tool round reads what the one before it stored.
             parameters['messages'] = _marked(self.messages)
@@ -225,14 +223,19 @@ INPUT_FIELDS = ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input
 """Claude reports the three apart: input_tokens leaves out what was read from or stored in the cache."""
 
 
+def _cache_mark() -> dict[str, Any]:
+    """Claude keeps the text up to this block for 5 minutes, counted again from each use."""
+    return {'cache_control': {'type': 'ephemeral'}}
+
+
 def _marked(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The same messages, with a cache mark on the last block. The originals stay unmarked for the next round."""
     *before, last = messages
     content = last['content']
     if isinstance(content, str):
-        blocks = [{'type': 'text', 'text': content, 'cache_control': CACHE}]
+        blocks = [{'type': 'text', 'text': content, **_cache_mark()}]
     elif isinstance(content[-1], dict):
-        blocks = [*content[:-1], {**content[-1], 'cache_control': CACHE}]
+        blocks = [*content[:-1], {**content[-1], **_cache_mark()}]
     else:
         return messages  # A paused answer of the model's own, which goes back unchanged.
     return [*before, {**last, 'content': blocks}]

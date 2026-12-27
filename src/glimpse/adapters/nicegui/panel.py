@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any
 
 from nicegui import background_tasks
@@ -13,6 +14,7 @@ from nicegui.element import Element
 from ...config import GlimpseConfig
 from ...engine import Engine, system_prompt_of
 from ...images import Image
+from ...labels import Labels
 from ...page import ElementSnapshot
 from ...session import ChatSession, Turn
 from . import _compat
@@ -44,8 +46,12 @@ class GlimpsePanel(Element, component='panel.js'):
         agents: Any = None,
         chat: bool = True,
         keep_history: int = 0,
+        labels: Any = None,
     ) -> None:
         super().__init__()
+        if labels is not None:
+            config = replace(config, labels=Labels(labels() if callable(labels) else labels))
+        self.labels = config.labels
         self.props['config'] = {
             'title': title,
             'suggestions': list(suggestions),
@@ -54,7 +60,8 @@ class GlimpsePanel(Element, component='panel.js'):
             'push': push,
             'open': open,
             'inspector': bool(inspector),
-            'banner': str(getattr(engine, 'banner', '') or '') if chat else '',
+            'banner': self.labels.say(str(getattr(engine, 'banner', '') or '')) if chat else '',
+            'labels': self.labels.for_browser(),
             'mcp': agents is not None,
             'paired': agents is not None and agents.paired(client),
             'chat': chat,

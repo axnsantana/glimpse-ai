@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import telemetry
-from .actions import Action, ActionError, ActionRecord, Undoable, convert_arguments
+from .actions import BUILTIN_VIEW_ACTIONS, Action, ActionError, ActionRecord, Undoable, _show, convert_arguments
 from .builder import _redact_page, prepare_request, resolve_budget
 from .config import GlimpseConfig
 from .engine import Engine, EngineError, Message, system_prompt_of
@@ -39,6 +39,7 @@ from .events import (
 from .feedback import MAX_COMMENT_CHARS, RATINGS, Feedback
 from .followups import DEFAULT_FOLLOW_UPS, FOLLOW_UPS_EVENT, clean_follow_ups, split_follow_ups
 from .images import Image, ImageError
+from .labels import ENGLISH, Labels
 from .page import ElementSnapshot, PageContext
 from .sanitize import render_safe
 from .telemetry import SessionTelemetry, TurnTrace
@@ -110,6 +111,8 @@ class Turn:
     feedback: Feedback | None = None
     """What the user said about this answer, once on_feedback has it."""
     feedback_failed: bool = False
+    labels: Labels = field(default=ENGLISH, repr=False)
+    """The panel's texts. Everything else in a turn stays in English, and view() swaps what Glimpse wrote."""
 
     def sources(self) -> list[dict[str, str]]:
         """Elements this answer used: those it cited, then those its tools read (UI-7)."""
@@ -133,16 +136,16 @@ class Turn:
         """Everything the browser needs to draw this turn. Holds no raw model output."""
         return {
             'id': self.id,
-            'question': self.question,
+            'question': self.labels.say(self.question) if self.agent else self.question,
             'status': self.status,
-            'progress': self.progress,
-            'blocks': self.blocks,
+            'progress': self.labels.say(self.progress),
+            'blocks': self.labels.blocks(self.blocks),
             'sources': self.sources(),
-            'notices': self.notices,
-            'error': self.error,
+            'notices': [self.labels.say(notice) for notice in self.notices],
+            'error': self.labels.say(self.error),
             'tokens': self.page.report.used if self.page else None,
             'budget': self.page.report.budget if self.page else None,
-            'approval': self.approval,
+            'approval': self.approval and self._shown_approval(self.approval),
             'agent': self.agent,
             'restored': self.restored,
             'follow_ups': self.follow_ups if self.status == 'done' else [],
@@ -150,11 +153,19 @@ class Turn:
             'feedback': {'rating': self.feedback.rating if self.feedback else '',
                          'comment': self.feedback.comment if self.feedback else '', 'failed': self.feedback_failed},
             'actions': self.restored_actions or [
-                {'label': record.label, 'status': record.status, 'level': record.level,
-                 'arguments': [[name, value] for name, value in _shown_arguments(record)],
+                {'label': self._action_label(record.name, record.label), 'status': record.status, 'level': record.level,
+                 'arguments': [[name, value] for name, value in _shown_arguments(record, self.labels)],
                  'undoable': record.undoable}
                 for record in self.actions],
         }
+
+    def _action_label(self, name: str, label: str) -> str:
+        return self.labels.action(label) if name in BUILTIN_VIEW_ACTIONS else label
+
+    def _shown_approval(self, approval: dict[str, Any]) -> dict[str, Any]:
+        shown = {key: value for key, value in approval.items() if key != 'name'}
+        shown['label'] = self._action_label(approval['name'], approval['label'])
+        return shown
 
     def inspection(self, *, full: bool = False, system_prompt: str = '') -> dict[str, Any]:
         """What the assistant saw for this answer (UI-6)."""
@@ -167,11 +178,11 @@ class Turn:
             'page': self.page.rendered,
             'notes': self.page.notes,
             'parts': [
-                ['Page', report.page_tokens],
-                ['History', report.history_tokens],
-                ['Question', report.question_tokens],
-                ['Developer context', report.context_tokens],
-                ['System prompt and tools', report.system_tokens],
+                [self.labels.get('part_page'), report.page_tokens],
+                [self.labels.get('part_history'), report.history_tokens],
+                [self.labels.get('part_question'), report.question_tokens],
+                [self.labels.get('part_context'), report.context_tokens],
+                [self.labels.get('part_system'), report.system_tokens],
             ],
             'tokens': report.used,
             'budget': report.budget,
@@ -207,10 +218,21 @@ def _result_text(result: Any) -> str:
     return text[:MAX_RESULT_CHARS] or 'Done.'
 
 
-def _shown_arguments(record: ActionRecord) -> list[tuple[str, str]]:
-    from .actions import _show
+def _shown_arguments(record: ActionRecord, labels: Labels) -> list[tuple[str, str]]:
+    builtin = record.name in BUILTIN_VIEW_ACTIONS
+    return [(labels.argument(name) if builtin else name.replace('_', ' '), _shown_value(value, labels))
+            for name, value in record.arguments.items()]
 
-    return [(name.replace('_', ' '), _show(value)) for name, value in record.arguments.items()]
+
+def _approval_arguments(action: Action, arguments: dict[str, Any], labels: Labels) -> list[list[str]]:
+    builtin = action.name in BUILTIN_VIEW_ACTIONS
+    properties = action.parameters.get('properties', {})
+    return [[labels.argument(name) if builtin else properties[name].get('title', name), _shown_value(value, labels)]
+            for name, value in arguments.items() if name in properties]
+
+
+def _shown_value(value: Any, labels: Labels) -> str:
+    return labels.get('yes' if value else 'no') if isinstance(value, bool) else _show(value)
 
 
 def _usage_dict(usage: Usage | None) -> dict[str, Any] | None:
@@ -269,7 +291,7 @@ class ChatSession:
         question = question.strip()
         if not question or self.running:
             return None
-        turn = Turn(id=self._next_id(), question=question)
+        turn = Turn(id=self._next_id(), question=question, labels=self.config.labels)
         self.turns.append(turn)
         limit = self._limit_reached()
         if limit:
@@ -339,7 +361,7 @@ class ChatSession:
             try:
                 turn = Turn(id=int(item['id']), question=str(item['question']), status=str(item['status']),
                             progress='', blocks=list(item['blocks']), notices=[str(n) for n in item['notices']],
-                            error=str(item['error']), agent=bool(item['agent']), restored=True,
+                            error=str(item['error']), agent=bool(item['agent']), restored=True, labels=self.config.labels,
                             restored_sources=[{'id': str(s['id']), 'label': str(s['label']), 'kind': str(s['kind']),
                                                'dom': '', 'reveal': False} for s in item['sources']])
                 turn.restored_actions = [
@@ -450,7 +472,7 @@ class ChatSession:
                     turn.before_tools.append(split_follow_ups(turn.text)[0].strip())
                 turn.text, turn.status = '', 'thinking'
                 name = event.tool_call_name
-                turn.progress = f'{"Reading more of the page" if name in READ_TOOL_NAMES else "Working"} ({name})'
+                turn.progress = f'Reading more of the page ({name})' if name in READ_TOOL_NAMES else f'Working ({name})'
                 self._render(turn, force=True)
             elif isinstance(event, ToolCallResult):
                 pass
@@ -761,8 +783,11 @@ class ChatSession:
             approval_id = secrets.token_urlsafe(12)
             future: asyncio.Future = asyncio.get_running_loop().create_future()
             self._approval = (approval_id, future)
-            turn.approval = {'id': approval_id, 'label': action.label, 'description': action.description,
-                             'level': action.level, 'arguments': [list(pair) for pair in action.summary(arguments)]}
+            labels = self.config.labels
+            # A built-in action's own description is written for the model.
+            details = labels.get('action_set_control_details') if action.name == 'set_control' else action.description
+            turn.approval = {'id': approval_id, 'name': action.name, 'label': action.label, 'description': details,
+                             'level': action.level, 'arguments': _approval_arguments(action, arguments, labels)}
             previous = turn.progress
             turn.progress = 'Waiting for your approval'
             self._render(turn, force=True)
@@ -869,7 +894,8 @@ class ChatSession:
         """The turn that shows the agent's work, started anew once the user has asked something since."""
         if self.turns and self.turns[-1].agent:
             return self.turns[-1]
-        turn = Turn(id=self._next_id(), question=AGENT_QUESTION, status='done', progress='', agent=True)
+        turn = Turn(id=self._next_id(), question=AGENT_QUESTION, status='done', progress='', agent=True,
+                    labels=self.config.labels)
         self.turns.append(turn)
         self._render(turn, force=True)
         return turn
@@ -897,7 +923,7 @@ class ChatSession:
 
     def agent_note(self, turn: Turn, text: str) -> None:
         """Add a line to what the panel shows the agent did. The text comes from Glimpse, never from the agent."""
-        lines = [*turn.text.splitlines(), f'- {text}']
+        lines = [*turn.text.splitlines(), f'- {self.config.labels.say(text)}']
         turn.text = '\n'.join(lines[-AGENT_NOTES:]) + '\n'
         self._render(turn, force=True)
         self._changed()

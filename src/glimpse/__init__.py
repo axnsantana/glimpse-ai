@@ -21,6 +21,7 @@ from .events import Usage
 from .feedback import Feedback
 from .followups import FOLLOW_UPS_EVENT, follow_up_rules
 from .images import Image, ImageError, ToolResult
+from .labels import LABELS
 from .page import ElementSnapshot, PageContext, Series, TableData
 from .prompt import DEFAULT_SYSTEM_PROMPT
 from .serialize import Detail, json_serializer, text_serializer
@@ -33,6 +34,7 @@ __version__ = '0.8.2'
 __all__ = [
     'DEFAULT_SYSTEM_PROMPT',
     'FOLLOW_UPS_EVENT',
+    'LABELS',
     'Action',
     'ActionError',
     'ActionRecord',
