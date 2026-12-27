@@ -17,6 +17,7 @@ from glimpse.engine import as_engine
 from glimpse.engines.direct import RoundResult, ToolCall
 from glimpse.events import TextMessageContent
 from glimpse.prompt import DEFAULT_SYSTEM_PROMPT, default_system_prompt
+from glimpse.serialize import changes_text
 from glimpse.tools import ToolInputError
 
 from .helpers import panel_of
@@ -420,6 +421,39 @@ async def test_the_read_tools_see_the_page_after_an_action():
     await session.ask('Change it')
     turn = session.turns[-1]
     assert 'read again' in turn.text and '"After"' in turn.text
+
+
+async def test_the_model_is_told_what_else_an_action_changed():
+    # Redrawing a grid clears its filter, and models kept saying that the filter was still on.
+    def grid(rows: int, state: dict) -> glimpse.ElementSnapshot:
+        table = glimpse.TableData(columns=['n'], rows=[{'n': n} for n in range(rows)], source_rows=60, view_applied=True)
+        return glimpse.ElementSnapshot(id='table-1', kind='table', label='Orders', table=table, state=state)
+
+    @glimpse.action(level='view')
+    def flag() -> str:
+        """Flag it."""
+        return 'Flagged.'
+
+    same = glimpse.ElementSnapshot(id='text-1', kind='text', text='Same')
+    session = session_with(calling('flag', {}), [flag],
+                           page=PageContext(elements=[grid(21, {'filter': 'n > 500'}), same]))
+    session.pages.append(PageContext(elements=[grid(60, {}), same]))
+    await session.ask('Flag it')
+    text = session.turns[-1].text
+    assert '- [table-1] table "Orders": number of rows is now 60, was 21 of 60, filtered' in text
+    assert 'filter is now none, was "n > 500"' in text and 'text-1' not in text
+
+
+def test_changes_name_new_gone_and_hidden_elements_and_stay_short():
+    def text(n: int, **options) -> glimpse.ElementSnapshot:
+        return glimpse.ElementSnapshot(id=f'text-{n}', kind='text', text='T', **options)
+
+    assert changes_text([text(1)], [text(1)]) == ''
+    changed = changes_text([text(1), text(2)], [text(2, hidden_reason='inactive tab'), text(3)])
+    assert changed.splitlines() == ['- [text-2] text: on screen is now no (inactive tab), was yes.',
+                                    '- [text-3] text is new.', '- [text-1] text is gone.']
+    many = changes_text([], [text(n) for n in range(40)]).splitlines()
+    assert len(many) == 13 and many[-1] == '- 28 more elements changed.'
 
 
 NOTE = '[Actions in this answer: act(tags=["a", "b"]): done]'

@@ -84,7 +84,17 @@ Every question, and every tool round within one, sends the instructions and the 
 | `"conversation"` | Also the page and the conversation | Questions usually need tools. One answered in a single round costs more |
 | `None` | Nothing | Questions are rare |
 
-On Opus 5.5, storing costs 1.25 times the input price and reading costs 0.05 times ([Claude's prices](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)). So for the part it covers, one round costs 25% more than no caching, two rounds cost 35% less and three cost 55% less. These are calculations: the saving on real questions has not been measured yet. Run `GLIMPSE_EVAL_CACHE=conversation pytest -m live -s` to measure it with your model.
+On Opus 5.5, storing costs 1.25 times the input price and reading costs 0.05 times ([Claude's prices](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)). So for the part it covers, one round costs 25% more than no caching, two rounds cost 35% less and three cost 55% less.
+
+We measured it on 2026-12-27 with Opus 5.5: the same conversation of four questions on example 02, six rounds in all, twice with each setting. Costs include the output.
+
+| `prompt_cache=` | Stored tokens | Read tokens | Cost | Saving |
+|---|---|---|---|---|
+| `None` | 0 | 0 | $0.170 | |
+| `"instructions"` | 1,867 | 9,335 | $0.139 | 19% |
+| `"conversation"` | 16,549 | 16,662 | $0.123 | 28% |
+
+The first question alone cost about 5% more with `"instructions"`. Treat this as an early sign: it is one page and few runs. Run `GLIMPSE_EVAL_CACHE=conversation pytest -m live -s` to measure it with your model.
 
 Only text that has not changed can be read back. The tools list the elements of the page, so a page that gains or loses an element stores them again. Instructions shorter than the model's minimum are not kept, and cost nothing extra. Your own agents, and Gemini and OpenAI models, are not affected by this setting.
 

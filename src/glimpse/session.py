@@ -53,6 +53,7 @@ from .images import Image, ImageError
 from .labels import ENGLISH, Labels
 from .page import ElementSnapshot, PageContext
 from .sanitize import check_blocks, render_safe
+from .serialize import changes_text
 from .telemetry import SessionTelemetry, TurnTrace
 from .tools import READ_TOOL_NAMES, Tool, ToolInputError, look_at_tool
 
@@ -911,10 +912,13 @@ class ChatSession:
             return 'The page could not be read again after this action, so the read tools still show it as before.'
         if trace is not None:
             trace.capture_done(span, fresh)
+        changes = changes_text(page.elements, fresh.elements)
         page.elements, page.notes, page.captured_at = fresh.elements, fresh.notes, fresh.captured_at
         self._mark_lookable(page)
         return ('The page was read again after this action. The page state in the question is from before it, '
-                'and the read tools now return the page as it is.')
+                'and the read tools now return the page as it is.'
+                + (f' Comparing both readings, this is different now and replaces what the page state says:\n{changes}'
+                   if changes else ''))
 
     async def undo(self, turn_id: Any, index: Any, *, by: str = 'user') -> bool:
         """Undo one action, when the user clicks its Undo button. Each action can be undone once.

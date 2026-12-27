@@ -11,6 +11,10 @@ This is version 0.8, and these are the limits we know of.
 - The reference questions run with the browser probe off. Browser filters were checked separately, in a few real-browser questions.
 - No pass threshold has been set yet, because spike S1 has not run.
 
+**The features new since 0.8.2** were tried in Chrome on 2026-12-27 with Claude Opus 5.5 and with DeepSeek V4.1 Flash on Neuralwatt, through ADK's `LiteLlm`: page controls with approval and Undo, `ui.table` search and sort, saved conversations in a local folder, the scratch pad, "Ask about this" buttons, `labels=` and ratings with telemetry. They worked with both, in one run of each, and the numbers on the scratch pad were right. Two mistakes in answers came up and are fixed: an old filter described as still on, and a copied internal note.
+
+- **A question can vanish.** If the browser is offline for longer than NiceGUI's `reconnect_timeout`, a question sent meanwhile is lost when the page reloads. It was also lost once without a known cause ([#70](https://github.com/axnsantana/glimpse-ai/issues/70)).
+
 **Not tested with a real provider:**
 
 - **Screenshots.** Tried by hand on 2026-12-19 with real models in example 14: Claude Opus 5.5 and Gemini (`gemini-flash-latest`, `gemini-3.5-flash-lite`) answered every question about a 3D scene, a matplotlib chart and a map correctly, and looked only when the text could not answer. Gemini billed about 1,080 to 1,100 tokens per image, under the 1,120 Glimpse reserves. OpenAI has not received an image, and no real Gemini 2.x model was available to try the separate-part format, which the Gemini documentation does not cover.
@@ -60,7 +64,7 @@ This is version 0.8, and these are the limits we know of.
 ## Scratch pad
 
 - An item does not follow later changes on the page, and a reload empties the pad.
-- Glimpse computes the values, but the model chooses the data and the calculation, and can choose wrong. How often was not measured with a real model.
+- Glimpse computes the values, but the model chooses the data and the calculation, and can choose wrong. Claude Opus 5.5 and DeepSeek V4.1 Flash each chose right in four of four requests in one run. How often they choose wrong was not measured.
 - No stacked or combined charts, maps, percentiles, shares of a total or joins between two tables.
 
 ## Conversations
