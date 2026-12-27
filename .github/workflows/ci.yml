@@ -51,3 +51,16 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: playwright install --with-deps chromium
       - run: pytest -m e2e
+
+  browser-minimum:
+    # The oldest NiceGUI we support sends messages to the browser in another order, which only a browser shows.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: pip install -e ".[dev]"
+      - run: pip install "nicegui==3.19.0"
+      - run: playwright install --with-deps chromium
+      - run: pytest -m e2e -k view_actions
