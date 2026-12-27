@@ -197,6 +197,59 @@ def _y(value: Any) -> str:
     return 'null' if value is None else _clip(format_number(value), 40)
 
 
+MAX_CHANGES = 12
+
+
+def changes_text(before: list[ElementSnapshot], after: list[ElementSnapshot]) -> str:
+    """What an action changed on the page, one line per element, or "" if nothing Glimpse reads is different.
+
+    An action can change more than it says. For example, code that redraws a grid also clears its filter.
+    """
+    old = {element.id: element for element in before}
+    new_ids = {element.id for element in after}
+    lines = []
+    for element in after:
+        known = old.get(element.id)
+        if known is None:
+            lines.append(f'{_name(element)} is new.')
+            continue
+        was, now = _facts(known), _facts(element)
+        parts = [f'{fact} is now {now.get(fact, "none")}, was {was.get(fact, "none")}'
+                 for fact in dict.fromkeys([*now, *was]) if now.get(fact) != was.get(fact)]
+        if not parts and element.table and known.table and element.table.rows != known.table.rows:
+            parts = ['some rows or their order changed']
+        if not parts and element.series != known.series:
+            parts = ['its data changed']
+        if parts:
+            lines.append(f'{_name(element)}: {"; ".join(parts)}.')
+    lines.extend(f'{_name(element)} is gone.' for element in before if element.id not in new_ids)
+    if len(lines) > MAX_CHANGES:
+        lines = [*lines[:MAX_CHANGES], f'{len(lines) - MAX_CHANGES} more elements changed.']
+    return '\n'.join(f'- {line}' for line in lines)
+
+
+def _name(element: ElementSnapshot) -> str:
+    return f'[{element.id}] {element.kind}' + (f' "{_clip(element.label, 80)}"' if element.label else '')
+
+
+def _facts(element: ElementSnapshot) -> dict[str, str]:
+    """What the user sees of an element, short enough to compare in one line."""
+    facts = {}
+    if element.has_value:
+        facts['value'] = _clip(_value_text(element.value), 120)
+    if element.text:
+        facts['text'] = f'"{_clip(element.text, 120)}"'
+    facts.update((key, _clip(json.dumps(value, default=str), 120)) for key, value in element.state.items())
+    if element.table:
+        total, source = len(element.table.rows), element.table.source_rows
+        facts['number of rows'] = f'{total:,}' + (f' of {source:,}, filtered' if source not in (None, total) else '')
+    if element.series is not None:
+        facts['points shown'] = ', '.join(f'{_clip(series.name, 40)} {len(series.y):,}' for series in element.series[:8]
+                                          if not series.hidden) or 'none'
+    facts['on screen'] = f'no ({_clip(element.hidden_reason, 80)})' if element.hidden_reason else 'yes'
+    return facts
+
+
 def json_serializer(page: PageContext, detail: Detail) -> str:
     """An alternative format, as compact JSON. Pass serializer=glimpse.json_serializer to attach()."""
     elements = []
