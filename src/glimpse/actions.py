@@ -113,6 +113,8 @@ class ActionRecord:
     """What the action returned, or why it did not run."""
     undoable: bool = False
     """True when the user can undo it from the panel. Set to False once undone."""
+    target: str = ''
+    """For a built-in action, the name of the element it was called for, as the user knows it. The arguments hold its id."""
 
     def describe(self) -> str:
         """One line for the conversation history, so later answers know what was done."""
