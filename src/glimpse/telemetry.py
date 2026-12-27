@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .engine import Message
+    from .feedback import Feedback
     from .page import PageContext
     from .session import Turn
 
@@ -70,6 +71,11 @@ OUTPUT_MESSAGES = 'gen_ai.output.messages'
 SYSTEM_INSTRUCTIONS = 'gen_ai.system_instructions'
 TOKEN_MODALITY = 'gen_ai.token.modality'
 ERROR_TYPE = 'error.type'
+EVALUATION_EVENT = 'gen_ai.evaluation.result'
+EVALUATION_NAME = 'gen_ai.evaluation.name'
+EVALUATION_LABEL = 'gen_ai.evaluation.score.label'
+EVALUATION_SCORE = 'gen_ai.evaluation.score.value'
+EVALUATION_EXPLANATION = 'gen_ai.evaluation.explanation'
 
 METRIC_INFERENCE_DURATION = 'gen_ai.client.inference.duration'
 METRIC_TIME_TO_FIRST_CHUNK = 'gen_ai.client.inference.time_to_first_chunk'
@@ -81,6 +87,7 @@ METRIC_AGENT_TOOL_CALLS = 'gen_ai.invoke_agent.tool_calls'
 METRIC_LIMIT_REACHED = 'glimpse.session.limit_reached'
 METRIC_COST = 'glimpse.cost'
 METRIC_ACTIONS = 'glimpse.actions'
+METRIC_FEEDBACK = 'glimpse.feedback'
 
 # The official instrumentations that make Glimpse's own model spans redundant, by provider SDK.
 _INSTRUMENTORS = (
@@ -204,6 +211,8 @@ class _Metrics:
         self.cost = meter.create_counter(METRIC_COST, unit='USD', description='Cost of answers, from pricing=.')
         self.actions = meter.create_counter(METRIC_ACTIONS, unit='{action}',
                                             description='Actions the assistant called, by level and outcome.')
+        self.feedback = meter.create_counter(METRIC_FEEDBACK, unit='{rating}',
+                                             description='Ratings of answers by users, up or down.')
 
 
 class SessionTelemetry:
@@ -255,6 +264,32 @@ class SessionTelemetry:
             _safe(span.set_attribute, ERROR_TYPE, 'undo_failed')
             _safe(span.set_status, self._status_error())
         _safe(span.end)
+
+    def feedback(self, turn: Turn, feedback: Feedback, *, ok: bool) -> None:
+        """Record a rating in the trace of the answer it is about, which has ended by now.
+
+        :param ok: False when the app's on_feedback failed. The user then sees that it was not saved, so it is not counted
+        """
+        from opentelemetry import trace
+
+        attributes: dict[str, Any] = {EVALUATION_NAME: 'user_feedback', EVALUATION_LABEL: feedback.rating,
+                                      EVALUATION_SCORE: 1.0 if feedback.rating == 'up' else 0.0}
+        if self.settings.content != 'none' and feedback.comment:
+            attributes[EVALUATION_EXPLANATION] = feedback.comment[:self.settings.max_content_chars]
+        parent = trace.set_span_in_context(trace.NonRecordingSpan(turn.trace_context)) if turn.trace_context else None
+        span = _safe(self.tracer.start_span, 'glimpse.feedback', context=parent, attributes={
+            AGENT_NAME: self.settings.agent_name, CONVERSATION_ID: self.conversation_id,
+            'glimpse.feedback.id': feedback.id, 'glimpse.feedback.has_comment': bool(feedback.comment), **attributes})
+        if span is None:
+            return
+        _safe(span.add_event, EVALUATION_EVENT, attributes)
+        if not ok:
+            _safe(span.set_attribute, ERROR_TYPE, 'feedback_failed')
+            _safe(span.set_status, self._status_error())
+        _safe(span.end)
+        # A comment on the same rating is not another rating.
+        if ok and self.metrics is not None and (turn.feedback is None or turn.feedback.rating != feedback.rating):
+            _safe(self.metrics.feedback.add, 1, {AGENT_NAME: self.settings.agent_name, EVALUATION_LABEL: feedback.rating})
 
     @contextmanager
     def agent_tool(self, name: str) -> Iterator[None]:
@@ -552,6 +587,7 @@ class TurnTrace:
 
     def finish(self, turn: Turn) -> None:
         """Record the outcome on the root span. close() ends it."""
+        turn.trace_context = _safe(self.root.get_span_context)
         attributes: dict[str, Any] = {
             'glimpse.turn.status': turn.status,
             'glimpse.tool_calls': self.tool_calls,

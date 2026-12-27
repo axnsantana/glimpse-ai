@@ -49,7 +49,7 @@ Every `attach()` in one app must pass the same three `mcp` options, since the ap
 | `get_page` | A fresh snapshot of the page as text, fitted to `budget=`, with your `context=` and `describe()` notes | read-only |
 | `get_rows`, `aggregate_rows`, `get_series`, `get_element` | Read more of the latest snapshot | read-only |
 | `look_at` | An image of one element, as an MCP image. Only with `screenshots=` on | read-only |
-| `filter_table`, `zoom_chart` and the other view actions | Only with `view_actions=`. Run at once, with Undo in the panel. `set_control` waits for **Allow** unless the control is marked `control="view"` | not destructive |
+| `filter_table`, `zoom_chart` and the other view actions | Only with `view_actions=`. Run at once, with Undo in the panel. `set_control` waits for **Allow** unless the control is marked `control="allow"` | not destructive |
 | Each `@glimpse.action` | `change` and `consequential` ones wait for **Allow** in the browser | `consequential` is destructive |
 | `undo_last_action` | Undoes the agent's latest action that offers Undo | not destructive |
 

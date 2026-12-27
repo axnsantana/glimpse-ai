@@ -129,7 +129,7 @@ class ElementSnapshot:
     screenshot: bool | None = None
     """The developer's choice for this element: True allows images of it, False never. None follows screenshots=."""
     control: str | bool | None = None
-    """The developer's choice for a control: "view" lets the assistant change it without asking, False never lets it.
+    """The developer's choice for a control: "allow" lets the assistant change it without asking, False never lets it.
     None and "ask" ask the user first."""
     choices: list[Any] | None = field(default=None, repr=False, compare=False)
     """The raw values behind options, in the same order, for set_control. Never sent to a model."""

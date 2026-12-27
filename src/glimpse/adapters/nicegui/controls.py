@@ -2,7 +2,7 @@
 
 Changing a control runs the app's own on_change code, which Glimpse cannot know. It may only redraw a chart, or it
 may save something. So the user is asked first, unless the developer marked the control with
-glimpse.describe(element, control="view"). control=False keeps the assistant away from it.
+glimpse.describe(element, control="allow"). control=False keeps the assistant away from it.
 
 Free text inputs are left out, as are withheld, disabled and read-only controls.
 """
@@ -44,7 +44,7 @@ def control_actions(client: Client, page: PageContext, allowed: Any) -> list[Act
 
     def rules(arguments: dict[str, Any]) -> dict[str, Any]:
         snapshot = controls[arguments['element_id']]
-        asks = snapshot.control != 'view'
+        asks = snapshot.control != 'allow'
         return {'label': f'Set {snapshot.label or snapshot.id}', 'level': 'change' if asks else 'view', 'confirm': asks}
 
     async def set_control(element_id: str, value: Any = None, values: list[Any] | None = None) -> Undoable | str:
@@ -71,7 +71,7 @@ def control_actions(client: Client, page: PageContext, allowed: Any) -> list[Act
         note = f' The control shows this error: {error}' if error else ''
         return Undoable(f'Set {name} to {shown}.{note}', undo_all(restore, close))
 
-    asks = any(snapshot.control != 'view' for snapshot in controls.values())
+    asks = any(snapshot.control != 'allow' for snapshot in controls.values())
     return [Action(
         name='set_control',
         description='Change a control on the page, such as a dropdown, switch, slider, number or date, as the user would. '

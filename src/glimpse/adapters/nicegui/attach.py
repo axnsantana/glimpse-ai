@@ -141,7 +141,7 @@ def attach(
     :param view_actions: let the assistant filter and sort tables, zoom charts, show or hide series and open
         sections when the user asks. These only change what the user sees, so they run without asking and offer
         Undo. It can also change dropdowns, switches, sliders and dates, which asks the user first unless you mark
-        the control with glimpse.describe(element, control="view"). True offers all of them, or name some, such as
+        the control with glimpse.describe(element, control="allow"). True offers all of them, or name some, such as
         ["filter_table", "zoom_chart"]
     :param max_actions_per_answer: the most actions one answer may call
     :param approval_timeout: seconds an approval card waits for the user. No answer counts as no

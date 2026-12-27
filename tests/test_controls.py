@@ -45,7 +45,7 @@ def build(make, **options):
 
 
 def view(element):
-    return glimpse.describe(element, control='view')
+    return glimpse.describe(element, control='allow')
 
 
 async def change(user: User, state: dict, label: str, **arguments) -> str:
@@ -92,15 +92,15 @@ async def test_each_kind_of_control_takes_its_own_kind_of_value(user: User):
         return {
             'Status': view(ui.select({1: 'Open', 2: 'Closed'}, value=1, label='Status')),
             'Teams': view(ui.select(['A', 'B', 'C'], value=['A'], multiple=True, label='Teams')),
-            'Size': glimpse.describe(ui.radio(['S', 'M'], value='S'), label='Size', control='view'),
-            'Unit': glimpse.describe(ui.toggle({'eur': 'Euro', 'usd': 'Dollar'}, value='eur'), label='Unit', control='view'),
+            'Size': glimpse.describe(ui.radio(['S', 'M'], value='S'), label='Size', control='allow'),
+            'Unit': glimpse.describe(ui.toggle({'eur': 'Euro', 'usd': 'Dollar'}, value='eur'), label='Unit', control='allow'),
             'Paid': view(ui.checkbox('Paid')),
-            'Limit': glimpse.describe(ui.slider(min=0, max=10, value=1), label='Limit', control='view'),
-            'Price': glimpse.describe(ui.range(min=0, max=100), label='Price', control='view'),
+            'Limit': glimpse.describe(ui.slider(min=0, max=10, value=1), label='Limit', control='allow'),
+            'Price': glimpse.describe(ui.range(min=0, max=100), label='Price', control='allow'),
             'Count': view(ui.number('Count', value=1, min=1, max=5)),
-            'Day': glimpse.describe(ui.date('2026-12-01'), label='Day', control='view'),
+            'Day': glimpse.describe(ui.date('2026-12-01'), label='Day', control='allow'),
             'Period': glimpse.describe(ui.date({'from': '01/12/2026', 'to': '02/12/2026'}, mask='DD/MM/YYYY').props('range'),
-                                       label='Period', control='view'),
+                                       label='Period', control='allow'),
             'Due': view(ui.date_input('Due', value='2026-12-01')),
             'Stay': view(ui.date_input('Stay', range_input=True)),
         }

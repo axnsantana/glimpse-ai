@@ -61,14 +61,14 @@ Setting a dropdown or a switch runs your `on_change`, and Glimpse cannot know wh
 
 ```python
 region = ui.select(['All', 'EMEA', 'APAC'], value='All', label='Region', on_change=refresh)
-glimpse.describe(region, control='view')       # only changes what is shown: set it at once
+glimpse.describe(region, control='allow')      # only changes what is shown: set it at once
 
 glimpse.describe(live_mode, control=False)     # the assistant can read it, but never set it
 ```
 
 - The model chooses from the options it was shown. Numbers must be inside the control's limits.
 - Fields with free text, disabled and read-only controls, and withheld ones, such as those matching `exclude_fields=`, are never offered.
-- Undo sets the old value again, which runs your `on_change` again. It cannot take back what your code did outside the page the first time, so do not mark such a control `"view"`.
+- Undo sets the old value again, which runs your `on_change` again. It cannot take back what your code did outside the page the first time, so do not mark such a control `"allow"`.
 - Glimpse waits 0.3 seconds for an async `on_change` before it reads the page again. If yours takes longer, the assistant may still see the old numbers.
 
 Use `control=False` for a control that is itself a permission, such as a switch that allows emails. A `ui.table` that loads its pages from the server is not offered for search or sort. Set the controls it uses instead.

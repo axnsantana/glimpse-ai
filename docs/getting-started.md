@@ -83,7 +83,7 @@ Under each answer, open **What the assistant saw**. It shows exactly what was se
 
 ```python
 glimpse.describe(chart, id='nps', description='Q3 used a new vendor.', value=lambda: {'target': 45})
-glimpse.describe(region_select, control='view')  # with view_actions=True, set it without asking
+glimpse.describe(region_select, control='allow')  # with view_actions=True, set it without asking
 glimpse.exclude(secret_card)
 ```
 
@@ -98,7 +98,7 @@ async def save(feedback: glimpse.Feedback) -> None:
 glimpse.attach(on_feedback=save)
 ```
 
-`rating` is `"up"` or `"down"`. The function runs when the user presses a thumb, and again with the same `id` if they add a comment or change their mind, so save by `id`. If it raises, the panel says the feedback was not saved. Glimpse keeps no copy.
+`rating` is `"up"` or `"down"`. The function runs when the user presses a thumb, and again with the same `id` if they add a comment or change their mind, so save by `id`. If it raises, the panel says the feedback was not saved. Glimpse keeps no copy. With `telemetry=` on, ratings are also in your traces and metrics ([observability.md](observability.md#user-feedback)).
 
 ## Next
 

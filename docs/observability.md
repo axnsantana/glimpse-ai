@@ -72,9 +72,21 @@ An action the assistant calls (see [actions.md](actions.md)) is an `execute_tool
 
 The `glimpse.actions` counter counts actions by level and status, undos included. A rise in declined consequential actions can be an early sign of prompt injection in page text. Action arguments and results are recorded only with `content="redacted"` or `"full"`, like other tool calls. `on_action` remains the place for your own audit log.
 
+## User feedback
+
+With `on_feedback=`, each rating is also recorded, in the trace of the answer it is about:
+
+- A `glimpse.feedback` span with a `gen_ai.evaluation.result` event, the name OpenTelemetry has for scoring an answer. Both carry `gen_ai.evaluation.name` (`user_feedback`), `gen_ai.evaluation.score.label` (`up` or `down`) and `gen_ai.evaluation.score.value` (1 or 0). The span also has `glimpse.feedback.id`, the same id your function gets, and `glimpse.feedback.has_comment`.
+- The comment itself, as `gen_ai.evaluation.explanation`, only with `content="redacted"` or `"full"`.
+- The `glimpse.feedback` counter, by rating. Adding a comment does not count again, and changing from down to up counts one of each.
+
+A user who changes their mind or adds a comment makes another span with the same `glimpse.feedback.id`, and the latest one holds. If your function raises, the span has `error.type` set to `feedback_failed`, and the rating is not counted.
+
+## Root span and metrics
+
 The root span starts in the current context, so if your app already traces requests, questions appear inside those traces. Stopping an answer adds a `glimpse.cancelled` event.
 
-**Metrics:** `gen_ai.client.inference.duration`, `gen_ai.client.inference.time_to_first_chunk`, `gen_ai.client.inference.usage.input_tokens` and `.output_tokens` per model call; `gen_ai.invoke_agent.duration`, `gen_ai.invoke_agent.inference_calls` and `gen_ai.invoke_agent.tool_calls` per question; `glimpse.cost` (USD, with `pricing=`), `glimpse.session.limit_reached` and `glimpse.actions`.
+**Metrics:** `gen_ai.client.inference.duration`, `gen_ai.client.inference.time_to_first_chunk`, `gen_ai.client.inference.usage.input_tokens` and `.output_tokens` per model call; `gen_ai.invoke_agent.duration`, `gen_ai.invoke_agent.inference_calls` and `gen_ai.invoke_agent.tool_calls` per question; `glimpse.cost` (USD, with `pricing=`), `glimpse.session.limit_reached`, `glimpse.actions` and `glimpse.feedback`.
 
 Names follow the [OpenTelemetry GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai), which are still at Development status and may be renamed upstream. Glimpse keeps them in one place, `glimpse/telemetry.py`.
 
@@ -83,7 +95,7 @@ Names follow the [OpenTelemetry GenAI semantic conventions](https://github.com/o
 | `content=` | Spans also carry | Meant for |
 |---|---|---|
 | `'none'` (default) | Nothing from the page, the user or the model | Production |
-| `'redacted'` | `gen_ai.input.messages` (history, page state and question), `gen_ai.output.messages` (the answer, and each model call's text), `gen_ai.tool.call.arguments` and `.result` | Staging, or production with a trusted backend |
+| `'redacted'` | `gen_ai.input.messages` (history, page state and question), `gen_ai.output.messages` (the answer, and each model call's text), `gen_ai.tool.call.arguments` and `.result`, and the user's comment on an answer | Staging, or production with a trusted backend |
 | `'full'` | Also `gen_ai.system_instructions` and the developer context | Local debugging |
 
 - Content is copied from the request after `redact=` and `exclude_fields=`, so telemetry never holds more than the model received.

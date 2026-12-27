@@ -43,9 +43,9 @@ def page() -> None:
         log.text = json.dumps(event.value)
 
     glimpse.describe(ui.select(['All', 'EMEA', 'APAC'], value='All', label='Region', on_change=note).classes('w-40 region'),
-                     control='view')
-    glimpse.describe(ui.slider(min=0, max=10, value=1, on_change=note).classes('w-40'), label='Limit', control='view')
-    glimpse.describe(ui.date_input('Due', value='2026-12-01', on_change=note).classes('due'), control='view')
+                     control='allow')
+    glimpse.describe(ui.slider(min=0, max=10, value=1, on_change=note).classes('w-40'), label='Limit', control='allow')
+    glimpse.describe(ui.date_input('Due', value='2026-12-01', on_change=note).classes('due'), control='allow')
     ui.switch('Ship', on_change=note).classes('ship')
     ui.table(title='Orders', columns=[{'name': 'r', 'label': 'Region', 'field': 'region'},
                                       {'name': 'a', 'label': 'Amount', 'field': 'amount'}],

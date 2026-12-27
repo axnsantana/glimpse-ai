@@ -14,7 +14,7 @@ With view_actions=True, the assistant can also filter and sort the grid, zoom th
 chart, show or hide a series and open a tab, through built-in actions. These only
 change what the user sees, so they run at once, and each one has an Undo button.
 It can also set the page's own controls. Changing a control runs your code, so the
-user is asked first, unless describe(element, control="view") says it only changes the
+user is asked first, unless describe(element, control="allow") says it only changes the
 view, as for the Region dropdown here. control=False keeps the assistant off the
 switch that allows emails.
 
@@ -99,7 +99,7 @@ def orders_page() -> None:
     ui.label('Orders').classes('text-h4')
     with ui.row().classes('items-center gap-6'):
         region_select = ui.select(REGIONS, value='All', label='Region', on_change=refresh).classes('w-40')
-        glimpse.describe(region_select, control='view')  # It only filters what is shown, so there is no need to ask.
+        glimpse.describe(region_select, control='allow')  # It only filters what is shown, so there is no need to ask.
         total = ui.label().classes('text-h6')
         allow_email = ui.switch('Allow emailing reports', value=False)
         glimpse.describe(allow_email, control=False)  # Only the user may turn this on.

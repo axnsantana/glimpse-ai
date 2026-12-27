@@ -80,6 +80,8 @@ class Turn:
     usage: Usage | None = None
     question_sent: str = ''
     """The question after redaction and budgeting, which is what the engine and history get."""
+    trace_context: Any = None
+    """The OpenTelemetry span context of this answer, so a later rating joins its trace."""
     removed_images: int = 0
     blocked_links: int = 0
     actions: list[ActionRecord] = field(default_factory=list)
@@ -575,10 +577,14 @@ class ChatSession:
             result = hook(feedback)
             if inspect.isawaitable(result):
                 await result
-            turn.feedback, turn.feedback_failed = feedback, False
+            turn.feedback_failed = False
         except Exception:
             log.exception('Glimpse on_feedback hook failed')
             turn.feedback_failed = True
+        if self._telemetry is not None:
+            self._telemetry.feedback(turn, feedback, ok=not turn.feedback_failed)
+        if not turn.feedback_failed:
+            turn.feedback = feedback
         self.on_turn(turn)
         return not turn.feedback_failed
 

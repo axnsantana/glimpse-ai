@@ -53,7 +53,7 @@ Language models cannot reliably separate instructions from data. A table cell th
 
 **Copy** puts the answer on the clipboard as plain text and as HTML built from the sanitized blocks on screen, with no links and no images. In table cells, a text that a spreadsheet would run as a formula, such as `=IMPORTXML(...)`, gets an apostrophe in front, because a hijacked answer could otherwise send data out when it is pasted into a spreadsheet.
 
-`on_feedback=` hands your function the question, the answer and the user's comment. The question and the comment go through `redact=` first. The answer is what the model wrote, which saw only redacted text. Glimpse stores none of it and does not put it in telemetry. Where you save it is up to you, and it may contain page data.
+`on_feedback=` hands your function the question, the answer and the user's comment. The question and the comment go through `redact=` first. The answer is what the model wrote, which saw only redacted text. Glimpse stores none of it. With `telemetry=` on, the rating is also recorded there, and the comment only with `content="redacted"` or `"full"`. Where you save it is up to you, and it may contain page data.
 
 ## Page actions
 
@@ -67,7 +67,7 @@ Without `actions=` or `view_actions=`, the assistant cannot change anything, and
 | A card nobody answers | No answer within `approval_timeout` counts as no, and stopping the answer runs nothing |
 | A loop of actions | At most `max_actions_per_answer` per answer |
 | A view action reaching withheld data | The built-in view actions only offer elements and columns that the capture read. Withheld ones are not choices |
-| Setting a control that does more than filter | `set_control` asks the user first, unless you marked the control with `describe(..., control="view")`. `control=False` keeps the assistant off it, and text fields, disabled, read-only and withheld controls are never offered |
+| Setting a control that does more than filter | `set_control` asks the user first, unless you marked the control with `describe(..., control="allow")`. `control=False` keeps the assistant off it, and text fields, disabled, read-only and withheld controls are never offered |
 | A misleading change to the view | Every view action is listed under the answer with an Undo button |
 | An engine that skips the approval step | The step lives inside the tool each engine receives, so the direct, ADK, LangGraph and custom engines all go through it. The council does not act at all in this version |
 | More power than intended | An action runs your function with your app's permissions, and Glimpse adds none. `available=` hides an action per user or per state, and is checked again just before it runs. Check permissions inside the function too |
@@ -77,7 +77,7 @@ Without `actions=` or `view_actions=`, the assistant cannot change anything, and
 What stays your job:
 
 - **Choose levels honestly.** A `view` action runs without asking, so page text can persuade the model to take one. Keep `view` for changes that only affect what the user sees and that the user can undo.
-- **Mark controls honestly.** The same goes for `control="view"`. Pass `control=False` for a switch that grants a permission, or the assistant can propose to turn it on.
+- **Mark controls honestly.** The same goes for `control="allow"`. Pass `control=False` for a switch that grants a permission, or the assistant can propose to turn it on.
 - **Validate inside the function.** Choices in `Literal` or `Enum` are enforced, but a free `str` such as an email address can be anything the model writes.
 - **Authorization.** An action runs as your code, for whoever is on the page.
 
