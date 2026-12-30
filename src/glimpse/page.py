@@ -29,6 +29,15 @@ class Series:
     hidden: bool = False
     total_points: int | None = None
     """Points before zoom, when the zoom shows only some of them."""
+    part_of: str = ''
+    """The name on the chart, when this is one part of a series that draws several numbers per point.
+
+    A candlestick named "ACME" is read as "ACME open", "ACME close", "ACME low" and "ACME high"."""
+
+    @property
+    def chart_name(self) -> str:
+        """The name of the series on the chart, which the legend uses."""
+        return self.part_of or self.name
 
 
 @dataclass

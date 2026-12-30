@@ -603,8 +603,10 @@ async def _set_map_view(element: Element, center: tuple[float, float], zoom: flo
 def _series_visible(client: Client, charts: dict[str, ElementSnapshot]) -> Action:
     async def set_series_visible(element_id: str, series: str, visible: bool) -> Undoable:
         snapshot = charts[element_id]
-        names = [item.name for item in snapshot.series or []]
-        name = next((item for item in names if item.lower() == series.lower()), None)
+        # A candlestick is read as several series, but the chart shows and hides it whole, by its own name.
+        names = list(dict.fromkeys(item.chart_name for item in snapshot.series or []))
+        parts = {item.name.lower(): item.chart_name for item in snapshot.series or []}
+        name = next((item for item in names if item.lower() == series.lower()), parts.get(series.lower()))
         if name is None:
             raise ActionError(f'{element_id} has no series named {series}. Series: {", ".join(names)}')
         element, close = await _mounted(client, snapshot)

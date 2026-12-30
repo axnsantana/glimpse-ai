@@ -44,7 +44,7 @@ With `view_actions=True`, the assistant can change what the user sees on the wid
 | `sort_table` | `ui.aggrid` and `ui.table` | Sorts by one column |
 | `clear_table_filters` | `ui.aggrid` and `ui.table` | Removes every filter, or the search text |
 | `zoom_chart` | `ui.echart` with a horizontal axis, and `ui.plotly` | Zooms the horizontal axis to a range of labels, dates or numbers, such as `"Mon 21 Dec"` to `"Wed 23 Dec"`, or to percentages of it. A chart without a `dataZoom` gets a hidden one for this, which the mouse wheel and dragging do not move, and Undo removes it |
-| `set_series_visible` | `ui.echart` and `ui.plotly` | Shows or hides one series |
+| `set_series_visible` | `ui.echart` and `ui.plotly` | Shows or hides one series. A candlestick or a boxplot is shown or hidden whole |
 | `zoom_map` | `ui.leaflet` | Centres the map on a latitude and longitude, such as a city's, at a zoom level. The page state tells the model where each map is centred and how far it is zoomed |
 | `set_control` | Dropdowns, radio buttons, toggles, switches, checkboxes, sliders, ranges, number and date fields | Sets the control's value. It asks the user first, unless you mark the control ([below](#page-controls)) |
 | `open_section` | Anything on an inactive tab, slide or collapsed section | Opens it, as clicking its source does |
