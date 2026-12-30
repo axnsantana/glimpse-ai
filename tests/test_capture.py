@@ -563,6 +563,49 @@ def test_browser_state_covers_every_part_of_a_candlestick():
     assert all(s.x == DAYS[1:2] for s in snapshot.series)
 
 
+@pytest.mark.parametrize('series', [
+    {'type': 'heatmap', 'data': [[0, 0, 5], [1, 0, 7]]},
+    {'type': 'radar', 'data': [{'name': 'Team', 'value': [1, 2, 3]}]},
+    {'type': 'sankey', 'data': [{'name': 'a'}, {'name': 'b'}], 'links': [{'source': 'a', 'target': 'b', 'value': 1}]},
+    {'type': 'treemap', 'data': [{'name': 'a', 'value': 3, 'children': [{'name': 'b', 'value': 3}]}]},
+    {'type': 'bar3D', 'data': [[0, 0, 5]]},
+    {'type': 'boxplot', 'datasetIndex': 1},
+])
+async def test_echart_series_that_text_cannot_hold_are_left_to_an_image(user: User, series):
+    @ui.page('/')
+    def page():
+        ui.echart({'dataset': [{'source': [[850, 740], [960, 940]]}, {'transform': {'type': 'boxplot'}}],
+                   'series': [{'name': 'S', **series}]})
+        attach()
+
+    chart = next(element for element in (await capture(user)).elements if element.kind == 'chart')
+    assert not chart.readable and chart.has_unreadable_part
+    assert [(s.name, s.kind, s.y, s.readable) for s in chart.series] == [('S', series['type'], [], False)]
+
+
+async def test_charts_with_exact_values_stay_readable_and_a_mixed_chart_keeps_its_line(user: User):
+    @ui.page('/')
+    def page():
+        ui.echart({'title': {'text': 'Flat'}, 'series': [{'type': 'treemap', 'data': [{'name': 'a', 'value': 3}]}]})
+        ui.echart({'title': {'text': 'Calendar'}, 'calendar': {'range': '2026-12'},
+                   'series': [{'type': 'heatmap', 'coordinateSystem': 'calendar', 'data': [['2026-12-28', 4]]}]})
+        ui.echart({'title': {'text': 'Empty'}, 'xAxis': {}, 'yAxis': {}, 'series': [{'type': 'line', 'data': []}]})
+        ui.plotly({'data': [{'type': 'heatmap', 'name': 'Heat', 'z': [[1, 2], [3, 4]]},
+                            {'type': 'scatter', 'name': 'Line', 'x': ['a', 'b'], 'y': [1, 2]}], 'layout': {'title': 'Mixed'}})
+        ui.plotly({'data': [{'type': 'scatterpolar', 'r': [1], 'theta': [90]}], 'layout': {'title': 'Polar'}})
+        attach()
+
+    page_context = await capture(user)
+    flat, calendar = element_by_label(page_context, 'Flat'), element_by_label(page_context, 'Calendar')
+    assert (flat.series[0].x, flat.series[0].y) == (['a'], [3])
+    assert (calendar.series[0].x, calendar.series[0].y) == (['2026-12-28'], [4])
+    assert not any(element_by_label(page_context, name).has_unreadable_part for name in ('Flat', 'Calendar', 'Empty'))
+    mixed = element_by_label(page_context, 'Mixed')
+    assert mixed.readable and mixed.has_unreadable_part
+    assert [s.name for s in mixed.points] == ['Line']
+    assert not element_by_label(page_context, 'Polar').readable
+
+
 async def test_plotly_figure_dict_numpy_and_binary_encoding(user: User):
     import numpy as np
 

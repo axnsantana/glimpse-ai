@@ -58,8 +58,8 @@ def follow_up_questions(page: PageContext) -> list[str]:
     for element in page.elements:
         if element.hidden_reason:
             continue
-        for series in element.series or ():
-            if not series.hidden and series.name:
+        for series in element.points:
+            if series.name:
                 questions += [f'What is the trend of {series.name}?', f'What is the highest value of {series.name}?']
                 break
         if element.table:
@@ -102,7 +102,7 @@ def _about(element: ElementSnapshot) -> str:
     """What an ask_button() question gets: the element, and the highest value of each of its series."""
     lines = [_keyword_line(element)]
     lines += [f'- {_series_measure("high", series.name, series, f"[ref:{element.id}]")}'
-              for series in element.series or () if not series.hidden]
+              for series in element.points]
     return '\n'.join(lines)
 
 
@@ -186,9 +186,7 @@ def _best_numeric_target(words: set[str], page: PageContext) -> tuple[ElementSna
                 score = 2 * len(words & _words(f'{column} {element.table.label(column)}')) + label_score
                 if score > best_score:
                     best, best_score = (element, column, element.table), score
-        for series in element.series or ():
-            if series.hidden:
-                continue
+        for series in element.points:
             score = 2 * len(words & _words(series.name)) + label_score
             if score > best_score:
                 best, best_score = (element, series.name, series), score

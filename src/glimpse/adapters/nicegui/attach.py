@@ -171,8 +171,8 @@ def attach(
         mark the area on each page with glimpse.scratch_pad(element) instead. See docs/scratch-pad.md
     :param screenshots: let the assistant look at an image of an element when its data cannot be read as text.
         Off by default. "unreadable" (or True) covers maps, 3D scenes, pictures and other widgets with no readable
-        data. "all" also covers charts it can read. Images go to the same provider as the text. See
-        docs/screenshots.md
+        data, and charts that make no sense as text, such as heatmaps. "all" also covers charts it can read.
+        Images go to the same provider as the text. See docs/screenshots.md
     :param max_screenshots: the most images one answer may look at
     :param screenshot_size: the longest edge of an image in pixels, from 256 to 2048
     :param redact_image: runs on each image before it is sent, (bytes, ElementSnapshot) -> bytes, or None to withhold

@@ -443,6 +443,32 @@ _ECHART_PARTS = MappingProxyType({
 """Series whose points hold several values, in the order ECharts reads them."""
 
 
+_ECHART_DRAWN_ONLY = frozenset({'heatmap', 'radar', 'graph', 'sankey', 'chord', 'tree', 'themeRiver', 'parallel',
+                                'lines', 'custom', 'surface', 'flowGL', 'graphGL', 'linesGL'})
+"""Series types whose data is lost as a list of points, so an image tells more."""
+
+
+def _echart_is_drawn_only(options: dict, dataset: dict | None) -> bool:
+    kind = str(options.get('type') or '')
+    data = _plain(options.get('data'))
+    data = data if isinstance(data, list) else []
+    if dataset and 'transform' in dataset and dataset.get('source') is None:
+        return True  # The browser computes the data, so it is not here to read.
+    if kind in ('treemap', 'sunburst'):
+        return any(isinstance(item, dict) and item.get('children') for item in data)
+    if kind == 'heatmap' and options.get('coordinateSystem') == 'calendar':
+        return False  # One value for each date.
+    return kind in _ECHART_DRAWN_ONLY or kind.endswith('3D')
+
+
+def _drawn_only(name: str, kind: str, hidden: bool = False) -> Series:
+    return Series(name=name, kind=kind, y=[], hidden=hidden, readable=False)
+
+
+def _any_readable(series: list[Series]) -> bool:
+    return not series or any(item.readable for item in series)
+
+
 def _parts(name: str, kind: str, x: list[Any] | None, parts: dict[str, list[Any]]) -> list[Series]:
     """One series for each value of a candlestick or a box, all with the same x."""
     return [Series(name=f'{name} {part}', kind=kind, x=None if x is None else list(x), y=y, part_of=name)
@@ -467,7 +493,9 @@ def echart(element: Element, walker: Any) -> ElementSnapshot | None:
             continue
         dataset = _echart_dataset(options.get('dataset'), item) if item.get('data') is None else None
         labels = _ECHART_PARTS.get(str(item.get('type')))
-        if labels:
+        if _echart_is_drawn_only(item, dataset):
+            series.append(_drawn_only(str(item.get('name') or f'Series {index + 1}'), str(item.get('type') or '')))
+        elif labels:
             series += _echart_parts(item, index, labels, categories, dataset, axis_type, horizontal, column)
         else:
             series.append(_echart_series(item, index, categories, dataset, horizontal, column))
@@ -483,7 +511,8 @@ def echart(element: Element, walker: Any) -> ElementSnapshot | None:
         state['x_axis'] = x_axis['name']
     if y_axis.get('name'):
         state['y_axis'] = y_axis['name']
-    snapshot = _snapshot(element, walker, 'chart', label=str(title or ''), series=series, state=state)
+    snapshot = _snapshot(element, walker, 'chart', label=str(title or ''), series=series, state=state,
+                         readable=_any_readable(series))
     walker.probe_echart(element, snapshot, axis_type)
     return snapshot
 
@@ -631,7 +660,8 @@ def plotly(element: Element, walker: Any) -> ElementSnapshot | None:
         axis_title = axis_title.get('text') if isinstance(axis_title, dict) else axis_title
         if axis_title:
             state[name] = axis_title
-    snapshot = _snapshot(element, walker, 'chart', label=str(title or nearby_label(element)), series=series, state=state)
+    snapshot = _snapshot(element, walker, 'chart', label=str(title or nearby_label(element)), series=series, state=state,
+                         readable=_any_readable(series))
     walker.probe_plotly(element, snapshot, traces)
     return snapshot
 
@@ -644,11 +674,21 @@ _PLOTLY_PARTS = MappingProxyType({
 """Traces that hold several values per point, each in its own attribute."""
 
 
+_PLOTLY_DRAWN_ONLY = frozenset({
+    'heatmap', 'contour', 'contourcarpet', 'carpet', 'scattercarpet', 'surface', 'mesh3d', 'cone', 'streamtube', 'volume',
+    'isosurface', 'scatter3d', 'choropleth', 'choroplethmap', 'choroplethmapbox', 'densitymap', 'densitymapbox',
+    'scattergeo', 'scattermap', 'scattermapbox', 'scatterpolar', 'scatterpolargl', 'barpolar', 'scatterternary',
+    'scattersmith', 'sankey', 'parcoords', 'parcats', 'splom', 'table', 'indicator', 'image'})
+"""Trace types whose data is lost as a list of points, so an image tells more."""
+
+
 def _plotly_trace(trace: dict, index: int) -> list[Series]:
     """The series of one trace: usually one, and one for each value of a candlestick or a precomputed box."""
     kind = str(trace.get('type') or 'scatter')
     name = str(trace.get('name') or f'Trace {index + 1}')
     hidden = trace.get('visible') in (False, 'legendonly')
+    if kind in _PLOTLY_DRAWN_ONLY:
+        return [_drawn_only(name, kind, hidden)]
     parts = {label: list(values) for label, attribute in _PLOTLY_PARTS.get(kind, {}).items()
              if (values := _plain(trace.get(attribute))) is not None}
     if parts:
@@ -659,8 +699,6 @@ def _plotly_trace(trace: dict, index: int) -> list[Series]:
         return series
     if 'values' in trace:
         x, y = _plain(trace.get('labels')), _plain(trace.get('values'))
-    elif 'z' in trace:
-        x, y = None, _flatten(_plain(trace.get('z')))
     else:
         x, y = _plain(trace.get('x')), _plain(trace.get('y'))
         if y is None:
@@ -672,15 +710,6 @@ def _plotly_trace(trace: dict, index: int) -> list[Series]:
         y=list(y) if y is not None else [],
         hidden=hidden,
     )]
-
-
-def _flatten(value: Any) -> list[Any]:
-    if not isinstance(value, list):
-        return []
-    flat: list[Any] = []
-    for item in value:
-        flat.extend(_flatten(item) if isinstance(item, list) else [item])
-    return flat
 
 
 def pyplot(element: Element, walker: Any) -> ElementSnapshot | None:

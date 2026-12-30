@@ -23,7 +23,7 @@ from glimpse.events import TextMessageContent
 from glimpse.images import image_tokens, sniff
 from glimpse.prompt import DEFAULT_SYSTEM_PROMPT, LOOK_RULES, default_system_prompt
 from glimpse.serialize import text_serializer
-from glimpse.tools import ToolInputError
+from glimpse.tools import ToolInputError, page_tools
 
 from .helpers import panel_of
 from .test_engines import ScriptedConversation, ScriptedProvider
@@ -176,6 +176,29 @@ async def test_look_at_is_offered_for_unreadable_widgets_on_screen_only():
     assert '[photo-5] image "ID card" (no readable data)' in rendered
     assert 'chart-2] chart "Revenue" (look_at' not in rendered
     assert LOOK_RULES in provider.record['system']
+
+
+async def test_a_chart_with_a_part_that_text_cannot_hold_can_be_looked_at():
+    def heat(**options):
+        return Series('Heat', [], kind='heatmap', readable=False, **options)
+
+    page = PageContext(elements=[
+        ElementSnapshot(id='chart-1', kind='chart', series=[heat()], readable=False),
+        ElementSnapshot(id='chart-2', kind='chart', series=[heat(), Series('Line', [1, 2])]),
+        ElementSnapshot(id='chart-3', kind='chart', series=[heat(hidden=True), Series('Line', [1, 2])]),
+        ElementSnapshot(id='chart-4', kind='chart', series=[heat()], readable=False, screenshot=False),
+    ])
+    provider = VisionProvider([TextMessageContent('No.'), RoundResult()])
+    rendered = (await run(session(claude(provider), page, screenshots='unreadable'))).page.rendered
+    assert '[chart-1] chart (no readable data, look_at can show it)' in rendered
+    assert 'Series "Heat" (heatmap): drawn on the chart, but its data cannot be read as text' in rendered
+    assert '[chart-2] chart (look_at can show it)' in rendered and 'Series "Line": 0=1, 1=2' in rendered
+    assert '[chart-3] chart\n' in rendered, 'the user hid the heatmap, and the line is read in full'
+    assert '[chart-4] chart (no readable data)\n' in rendered
+    get_series = next(tool for tool in page_tools(page) if tool.name == 'get_series')
+    with pytest.raises(ToolInputError, match='cannot be read as points'):
+        await get_series.run({'element_id': 'chart-1'})
+    assert [item['name'] for item in json.loads(await get_series.run({'element_id': 'chart-2'}))['series']] == ['Line']
 
 
 async def test_all_also_offers_charts_that_can_be_read():

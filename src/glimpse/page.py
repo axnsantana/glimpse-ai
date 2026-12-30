@@ -33,6 +33,8 @@ class Series:
     """The name on the chart, when this is one part of a series that draws several numbers per point.
 
     A candlestick named "ACME" is read as "ACME open", "ACME close", "ACME low" and "ACME high"."""
+    readable: bool = True
+    """False for a series whose data makes no sense as a list of points, such as a heatmap. It has no points then."""
 
     @property
     def chart_name(self) -> str:
@@ -144,6 +146,16 @@ class ElementSnapshot:
     """The raw values behind options, in the same order, for set_control. Never sent to a model."""
     can_look: bool = False
     """Whether the look_at tool can show this element now. Set for each request, never by an adapter."""
+
+    @property
+    def points(self) -> list[Series]:
+        """The series of a chart that the user sees and that can be read as points."""
+        return [series for series in self.series or () if series.readable and not series.hidden]
+
+    @property
+    def has_unreadable_part(self) -> bool:
+        """Whether some of what the user sees here cannot be read, such as a heatmap under a line."""
+        return not self.readable or any(not series.readable and not series.hidden for series in self.series or ())
 
 
 @dataclass

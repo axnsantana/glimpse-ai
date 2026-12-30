@@ -181,7 +181,10 @@ def page_tools(page: PageContext) -> list[Tool]:
             raise ToolInputError(f'{arguments["element_id"]} is not on this page.')
         if element.series is None:
             raise ToolInputError(f'{element.id} is not a chart.')
-        visible = [series for series in element.series if not series.hidden]
+        visible = element.points
+        if not visible and element.has_unreadable_part:
+            raise ToolInputError(f'The data of {element.id} cannot be read as points.'
+                                 + (' Use look_at to see the chart.' if element.can_look else ''))
         if 'series' in arguments:
             wanted = arguments['series'].lower()
             visible = ([series for series in visible if series.name.lower() == wanted]

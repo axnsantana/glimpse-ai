@@ -720,7 +720,7 @@ class ChatSession:
         mode = self.config.screenshots
         if mode is None or element.kind in NOT_VISUAL_KINDS:
             return False
-        if not element.readable:
+        if element.has_unreadable_part:
             return True
         return mode == 'all' and (element.series is not None or element.kind in ('chart', 'image'))
 

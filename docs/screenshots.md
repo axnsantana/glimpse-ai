@@ -1,6 +1,6 @@
 # Screenshots
 
-Some widgets hold nothing Glimpse can read as text: a Leaflet map, a 3D scene, a picture, a video, a Highcharts or Altair chart, a bar chart drawn with matplotlib, or a custom component. With screenshots on, the assistant can ask for an image of one of them when a question needs it (CAP-8).
+Some widgets hold nothing Glimpse can read as text: a Leaflet map, a 3D scene, a picture, a video, a Highcharts or Altair chart, a bar chart drawn with matplotlib, a heatmap, or a custom component. With screenshots on, the assistant can ask for an image of one of them when a question needs it (CAP-8).
 
 Screenshots are off by default. Extractors stay the first choice wherever data can be read, because text is exact, costs fewer tokens and works with every model.
 
@@ -23,7 +23,7 @@ The image lives only inside the answer that asked for it. Later questions keep t
 
 | Option on `attach()` | Default | Effect |
 |---|---|---|
-| `screenshots` | `False` | `"unreadable"` (or `True`) covers widgets with no readable data. `"all"` also covers charts and pictures that can be read, for questions about how they look |
+| `screenshots` | `False` | `"unreadable"` (or `True`) covers widgets with no readable data, and [complex charts](#complex-charts). `"all"` also covers charts and pictures that can be read, for questions about how they look |
 | `max_screenshots` | `2` | The most images one answer may look at |
 | `screenshot_size` | `1024` | The longest edge of an image in pixels, from 256 to 2048 |
 | `redact_image` | `None` | `(bytes, ElementSnapshot) -> bytes or None`, run on the server before an image is sent. Return `None` to withhold it |
@@ -35,6 +35,17 @@ For one element:
 glimpse.describe(site_map, screenshot=True)   # allowed, even with screenshots off
 glimpse.describe(id_photo, screenshot=False)  # never captured
 ```
+
+## Complex charts
+
+Glimpse reads a chart as series of points. That is exact for lines, bars, scatter charts, pies, candlesticks and boxplots, so with `screenshots="unreadable"` those stay text only. Other charts lose their meaning as points, so they count as unreadable, and the assistant can look at an image of them:
+
+- **ECharts:** `heatmap` (except on a calendar), `radar`, `graph`, `sankey`, `chord`, `tree`, `treemap` and `sunburst` with nested data, `themeRiver`, `parallel`, `lines`, `custom`, the 3D series, and series the browser computes with a dataset `transform`.
+- **Plotly:** heatmaps, contours, surfaces and other 3D traces, maps, polar, ternary, Smith and carpet charts, `sankey`, `parcoords`, `parcats`, `splom`, `table`, `indicator` and `image`.
+
+When one chart mixes both kinds, such as a line over a heatmap, the assistant gets the line's points and can also look at the image.
+
+A model reads values from an image by eye, so they are approximate. If exact numbers matter, add them with `glimpse.describe(chart, value=...)`.
 
 ## What is captured
 
@@ -57,7 +68,7 @@ No library is added to your page. The capture code is sent to the browser only w
 ## What cannot be captured
 
 - **Elements not on screen.** An element on an inactive tab, a carousel slide not shown, or a collapsed section is refused with "not on screen". With `view_actions=True`, the model can open the section with `open_section` and look again. Otherwise it tells the user where the element is.
-- **Elements you did not allow.** With `screenshots="unreadable"`, a chart Glimpse can read is not offered. `audio` is never offered.
+- **Elements you did not allow.** With `screenshots="unreadable"`, a chart Glimpse can read in full is not offered. `audio` is never offered.
 - **Widgets made only of HTML,** such as a list of cards. They have no graphics to draw, and their text is already in the page state.
 
 ## Providers

@@ -4,6 +4,7 @@
 
 - **Fixed: candlestick charts were read with wrong values and no dates.** The assistant took the opening price for the date and the high for the value, and with Plotly it got no price at all. A candlestick named "ACME" is now read as four series, "ACME open", "ACME close", "ACME low" and "ACME high", each with its dates. This covers `candlestick` in `ui.echart`, and `candlestick` and `ohlc` in `ui.plotly`. The four series take more of the token budget than one.
 - **Fixed: boxplots were read the same wrong way.** They are now read as five series: min, Q1, median, Q3 and max. In `ui.plotly`, this applies to boxes given by their quartiles.
+- **Complex charts are shown to the assistant as images.** Heatmaps, radar charts, graphs, Sankey diagrams, trees, polar, 3D and custom charts lose their meaning as text, and the assistant got partial or misleading numbers. It is now told that their data cannot be read, and with `screenshots="unreadable"` or `True` it can look at an image of them. If you use that setting, images of these charts can now reach your model, unless you set `glimpse.describe(chart, screenshot=False)`. Without screenshots, the assistant says it cannot read them. See [docs/screenshots.md](docs/screenshots.md#complex-charts).
 - **Fixed: ECharts datasets without a header row lost their first row,** and a series that names its dataset with `datasetIndex` or `datasetId` was read from the first one.
 
 ## 0.9.0 (2026-12-27)

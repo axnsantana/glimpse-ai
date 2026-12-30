@@ -44,7 +44,7 @@ def table_of(element: ElementSnapshot) -> TableData:
     if element.table is not None:
         element.table.apply_view()
         return element.table
-    visible = [series for series in element.series or () if not series.hidden]
+    visible = element.points
     if not visible:
         raise ToolInputError(f'{element.id} has no rows or points to use.')
     return _series_table(visible)
