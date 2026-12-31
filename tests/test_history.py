@@ -244,14 +244,14 @@ async def test_users_see_only_their_own_and_without_an_id_nothing_is_saved(user:
 
 
 async def test_redact_runs_before_anything_is_written(user: User, tmp_path):
-    page_with(tmp_path, RecordingEngine('Fine.'), redact=lambda text: text.replace('4111', '[card]'))
+    page_with(tmp_path, RecordingEngine('Fine.'), redact=lambda text: text.replace('PIN-4111', '[card]'))
     await user.open('/')
     panel = panel_of(user)
-    turn = await ask(panel, 'Is 4111 valid?')
+    turn = await ask(panel, 'Is PIN-4111 valid?')
     await saved(panel)
     [file] = tmp_path.rglob('*.json')
-    assert turn.question == 'Is 4111 valid?', 'the user still sees their own words'
-    assert '4111' not in file.read_text() and '[card]' in file.read_text()
+    assert turn.question == 'Is PIN-4111 valid?', 'the user still sees their own words'
+    assert 'PIN-4111' not in file.read_text() and '[card]' in file.read_text()
 
 
 async def test_new_chat_starts_another_file_and_delete_removes_one(user: User, tmp_path):

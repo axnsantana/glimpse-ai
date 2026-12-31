@@ -51,6 +51,8 @@ With `view_actions=True`, the assistant can change what the user sees on the wid
 
 Pass a list, such as `view_actions=['filter_table', 'zoom_chart']`, to offer only some. They run at once, because they only change the view, except `set_control` on a control you have not marked. Each one has an **Undo** button under the answer, which puts back exactly what was there before.
 
+A page that is still drawing its charts can take a while to answer. If the browser does not confirm a change within 5 seconds, the assistant says that it could not confirm it, because the browser may still make it. **Undo** works in that case too.
+
 They only see what Glimpse read: a withheld element or column is never offered, and each action's element choices are limited to the matching elements on the page. If the element is on a tab that was never opened, it is not in the browser yet, so the action opens the tab first, and Undo closes it again.
 
 They use the widgets' own APIs, so the events your app may listen for still fire: `filterChanged` and `sortChanged` for grids, `datazoom` for charts, and your tabs' `on_change`. One exception: hiding an ECharts series fires `legendselected` or `legendunselected`, not the `legendselectchanged` that a click on the legend fires.

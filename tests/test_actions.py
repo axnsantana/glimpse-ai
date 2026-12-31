@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import enum
+import re
 from typing import Any, Literal
 
 import pytest
@@ -11,6 +12,7 @@ from nicegui import ui
 from nicegui.testing import User
 
 import glimpse
+import glimpse.adapters.nicegui.view_actions as view_actions_module
 from glimpse import ChatSession, DirectEngine, GlimpseConfig, PageContext
 from glimpse.actions import schema_of, strip_actions_note
 from glimpse.engine import as_engine
@@ -697,6 +699,90 @@ async def test_maps_get_zoom_map_and_report_where_they_are(user: User):
     assert set(seen['tools']) == {'zoom_map', 'set_series_visible'}, 'a pie has no axis to zoom'
     assert seen['tools']['zoom_map']['required'] == ['element_id', 'latitude', 'longitude']
     assert 'Applied state: center: {"lat": 40.4168, "lng": -3.7038}; zoom: 6' in seen['text']
+
+
+def busy_browser_page(user: User, name: str, arguments: dict) -> dict:
+    """A page with its grid and charts on a closed tab, and an engine that calls one view action on it."""
+    seen: dict[str, Any] = {}
+
+    async def engine(messages, page):
+        tool = next(tool for tool in page.tools if tool.name == name)
+        element_id = tool.parameters['properties']['element_id']['enum'][0]
+        try:
+            yield (await tool.run({'element_id': element_id, **arguments})).split('\n\n')[0]
+        except ToolInputError as error:
+            yield f'ERROR {error}'
+
+    @ui.page('/')
+    def page() -> None:
+        with ui.tabs() as tabs:
+            ui.tab('First'), ui.tab('Second')
+        with ui.tab_panels(tabs, value='First') as seen['panels']:
+            with ui.tab_panel('First'):
+                ui.label('Hello')
+            with ui.tab_panel('Second'):
+                ui.aggrid({'columnDefs': [{'field': 'amount', 'filter': 'agNumberColumnFilter'}],
+                           'rowData': [{'amount': 1}, {'amount': 2}]})
+                ui.echart({'xAxis': {'type': 'category', 'data': ['A', 'B']}, 'yAxis': {},
+                           'series': [{'name': 'Sales', 'type': 'line', 'data': [1, 2]}]})
+        glimpse.attach(engine=engine, view_actions=True, probe=False)
+
+    # The browser answers what it is asked by these. Anything else gets no answer, as from a browser that is busy.
+    user.javascript_rules.update({re.compile(pattern, re.DOTALL): lambda _, answer=answer: answer for pattern, answer in {
+        r'.*"getFilterModel"': {},
+        r'.*"getColumnState"': [],
+        r".*return \{kind: 'echart', zoom": {'kind': 'echart', 'zoom': None, 'legend': {}},
+        r'.*added: !zoom': {'kind': 'echart', 'previous': None, 'added': True},
+    }.items()})
+    # Not in the browser until its tab is open.
+    user.javascript_rules[re.compile('return !!getElement')] = lambda _: seen['panels'].value == 'Second'
+    return seen
+
+
+FILTER = ('filter_table', {'column': 'amount', 'op': 'gt', 'value': 1})
+
+
+@pytest.mark.parametrize('name, arguments, undone_by', [
+    (*FILTER, '"setFilterModel"'),
+    ('clear_table_filters', {}, '"setFilterModel"'),
+    ('sort_table', {'column': 'amount'}, '"applyColumnState"'),
+    ('zoom_chart', {'start': 0, 'end': 50}, 'if \\(state.added\\)'),
+    ('set_series_visible', {'series': 'Sales', 'visible': False}, '"legendSelect"'),
+])
+async def test_a_view_change_the_browser_is_slow_to_confirm_is_not_called_a_failure(
+        user: User, monkeypatch, name, arguments, undone_by):
+    """A busy browser still makes the change later, so saying it failed would be wrong, and Undo has to be there (#85)."""
+    monkeypatch.setattr(view_actions_module, 'CALL_TIMEOUT', 0.1)
+    seen = busy_browser_page(user, name, arguments)
+    await user.open('/')
+    panel = panel_of(user)
+    await panel.ask('Q')
+    await _until(lambda: panel.session.turns and panel.session.turns[-1].status == 'done')
+    turn = panel.session.turns[-1]
+    assert 'did not confirm this in time' in turn.text and 'ERROR' not in turn.text, turn.text
+    assert turn.actions[0].undoable
+
+    undone = []
+    user.javascript_rules[re.compile(f'.*{undone_by}', re.DOTALL)] = undone.append
+    assert seen['panels'].value == 'Second'
+    assert await panel.session.undo(turn.id, 0)
+    assert turn.actions[0].status == 'undone' and len(undone) == 1
+    assert seen['panels'].value == 'First', 'Undo closes the tab the action opened'
+
+
+async def test_a_view_action_that_changed_nothing_fails_and_closes_the_tab_it_opened(user: User, monkeypatch):
+    monkeypatch.setattr(view_actions_module, 'CALL_TIMEOUT', 0.1)
+    seen = busy_browser_page(user, *FILTER)
+    # The browser says when the grid is there, and nothing after that.
+    user.javascript_rules = {pattern: rule for pattern, rule in user.javascript_rules.items() if '!!' in pattern.pattern}
+    await user.open('/')
+    panel = panel_of(user)
+    await panel.ask('Q')
+    await _until(lambda: panel.session.turns and panel.session.turns[-1].status == 'done')
+    turn = panel.session.turns[-1]
+    assert 'did not answer in time, so nothing was changed' in turn.text
+    assert turn.actions[0].status == 'failed' and not turn.actions[0].undoable
+    assert seen['panels'].value == 'First'
 
 
 @pytest.mark.parametrize('config, rounds, setting', [({}, 1, 'max_tool_rounds='), ({'budget': 8000}, 9, 'budget=')])
