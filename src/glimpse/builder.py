@@ -197,6 +197,7 @@ def _redact_page(page: PageContext, redact: Callable[[str], str]) -> None:
             series.part_of = redact(series.part_of) if series.part_of else ''
             if series.x is not None:
                 series.x = _redact_value(series.x, redact)
+            series.y = _redact_value(series.y, redact)
 
 
 def _redact_table(table: TableData, redact: Callable[[str], str]) -> None:
