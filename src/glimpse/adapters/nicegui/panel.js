@@ -129,7 +129,8 @@ header h2 { margin: 0; flex: 1; font-size: 15px; font-weight: 600; }
 .comment button:hover { background: var(--bg-hover); }
 
 .save-status { padding: 6px 14px; font-size: 12.5px; color: var(--danger); border-top: 1px solid var(--line); }
-.save-status:empty { display: none; }
+.save-status:empty, .send-status:empty { display: none; }
+.send-status { padding: 6px 14px 0; font-size: 12.5px; color: var(--fg-soft); }
 .history { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 .history p { margin: 0; color: var(--fg-soft); font-size: 13px; }
 .history .back { align-self: flex-start; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
@@ -177,6 +178,12 @@ const WIDTH_KEY = "glimpse-panel-width";
 const MIN_WIDTH = 320;
 const MAX_SHARE = 0.7;
 const WIDTH_STEP = 24;
+
+// A question stays in sessionStorage, for this tab only, until the server says it has it. NiceGUI reloads the page when
+// a connection was away for too long, and the question would be lost with it.
+const UNSENT_KEY = "glimpse-unsent";
+const SLOW_SEND_MS = 1500;
+const LOST_SEND_MS = 10000;
 
 const SAFE_IMAGE = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
 
@@ -264,6 +271,7 @@ export default {
     this.buildPanel();
     this.setOpen(Boolean(this.config.open));
     this.setAgentStatus(this.config.paired);
+    if (this.config.chat !== false) this.restoreUnsent();
     if (this.config.mcp) {
       // The agent works on the tab used most recently, so tell the server when this one is used.
       this.onFocus = () => { if (document.visibilityState === "visible") this.$emit("glimpse_focus", {}); };
@@ -276,6 +284,7 @@ export default {
       window.removeEventListener("focus", this.onFocus);
       document.removeEventListener("visibilitychange", this.onFocus);
     }
+    this.stopWaiting();
     if (this.onWindowResize) window.removeEventListener("resize", this.onWindowResize);
     this.setPushed(false);
     this.themeObserver?.disconnect();
@@ -365,12 +374,20 @@ export default {
       this.saveStatus.setAttribute("role", "status");
       this.panel.appendChild(this.saveStatus);
 
+      this.sendStatus = make("div", "send-status");
+      this.sendStatus.setAttribute("role", "status");
+      this.panel.appendChild(this.sendStatus);
+
       const form = make("form");
       this.input = make("textarea");
       this.input.rows = 1;
       this.input.placeholder = this.t("question_placeholder");
       this.input.setAttribute("aria-label", this.t("question"));
-      this.input.addEventListener("input", () => this.fitInput());
+      this.input.addEventListener("input", () => {
+        this.fitInput();
+        // Emptying the box gives up a question that was not sent.
+        if (!this.input.value.trim() && this.unsent && !this.waiting) this.forgetUnsent();
+      });
       this.input.addEventListener("keydown", (event) => {
         if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
           event.preventDefault();
@@ -408,15 +425,82 @@ export default {
         return;
       }
       const text = this.input.value.trim();
-      if (!text) return;
-      this.input.value = "";
-      this.fitInput();
-      this.ask(text);
+      if (text) this.ask(text, true);
     },
-    ask(text) {
+    ask(text, inBox = false) {
+      if (this.waiting) return;
       this.follow = true;
       this.hideHistory();
-      this.$emit("glimpse_send", { text });
+      // The same question again keeps its id, so the server answers it once even if the first one still arrives.
+      const id = this.unsent?.text === text ? this.unsent.id : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      this.unsent = { id, text, inBox };
+      this.storeUnsent(JSON.stringify({ id, text }));
+      this.sendStatus.textContent = "";
+      this.waiting = [
+        setTimeout(() => {
+          this.showUnsent();
+          this.sendStatus.textContent = this.t("send_waiting");
+        }, SLOW_SEND_MS),
+        setTimeout(() => {
+          this.stopWaiting();
+          this.sendStatus.textContent = this.t("send_failed");
+        }, LOST_SEND_MS),
+      ];
+      this.$emit("glimpse_send", { text, id });
+    },
+    received(id, accepted) {
+      // The server has the question. Until now it stayed in the box, or could come back to it.
+      if (this.unsent?.id !== id) return;
+      this.stopWaiting();
+      if (!accepted) {
+        this.showUnsent();
+        this.sendStatus.textContent = this.t("send_busy");
+        return;
+      }
+      const { text, inBox } = this.unsent;
+      const value = this.input.value.trimStart();
+      if (inBox && value.startsWith(text)) {
+        // Keep what the user typed after it in the meantime.
+        this.input.value = value.slice(text.length).trimStart();
+        this.fitInput();
+      }
+      this.forgetUnsent();
+    },
+    stopWaiting() {
+      for (const timer of this.waiting || []) clearTimeout(timer);
+      this.waiting = null;
+    },
+    showUnsent() {
+      // A question from a button is not in the box yet. A draft in the box stays, below it.
+      if (this.unsent.inBox) return;
+      this.unsent.inBox = true;
+      const draft = this.input.value;
+      this.input.value = draft.trim() ? `${this.unsent.text}\n${draft}` : this.unsent.text;
+      this.fitInput();
+    },
+    forgetUnsent() {
+      this.unsent = null;
+      this.storeUnsent(null);
+      this.sendStatus.textContent = "";
+    },
+    unsentKey() {
+      return `${UNSENT_KEY}:${window.location.pathname}${window.location.search}`;
+    },
+    storeUnsent(value) {
+      try {
+        if (value === null) sessionStorage.removeItem(this.unsentKey());
+        else sessionStorage.setItem(this.unsentKey(), value);
+      } catch (e) { /* storage may be off or full */ }
+    },
+    restoreUnsent() {
+      // Never sent by itself: the page may have changed, so the user decides.
+      let saved = null;
+      try { saved = JSON.parse(sessionStorage.getItem(this.unsentKey())); } catch (e) { /* storage may be off */ }
+      if (typeof saved?.text !== "string" || !saved.text) return;
+      this.unsent = { id: String(saved.id), text: saved.text, inBox: false };
+      this.setOpen(true);
+      this.showUnsent();
+      this.sendStatus.textContent = this.t("send_restored");
     },
     buildGrip() {
       // A handle on the panel's left edge: drag it, use the arrow keys on it, or double-click it to reset.

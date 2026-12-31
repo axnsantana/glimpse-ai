@@ -330,6 +330,8 @@ class ChatSession:
         self.total_tokens = 0
         self.total_cost = 0.0
         self._task: asyncio.Task | None = None
+        self._stopping: set[asyncio.Task] = set()
+        """Answers of a conversation that was left, still closing their engine. Referenced so that they can finish."""
         self._last_render = 0.0
         self._feedback_key = secrets.token_hex(8)
         self._telemetry: SessionTelemetry | None = None
@@ -372,9 +374,18 @@ class ChatSession:
         if self.running:
             self._task.cancel()
 
+    def _leave(self) -> None:
+        """Stop the answer in progress and do not wait for it. An engine can take seconds to close, and a question
+        asked in the new conversation meanwhile was dropped as if an answer were still running (#70)."""
+        if self.running:
+            self._task.cancel()
+            self._stopping.add(self._task)
+            self._task.add_done_callback(self._stopping.discard)
+            self._task = None
+
     def reset(self) -> None:
         """Start a new conversation. Session totals stay, as they guard spending."""
-        self.cancel()
+        self._leave()
         self.turns.clear()
         self.history.clear()
         self._changed()
@@ -426,7 +437,7 @@ class ChatSession:
 
         :param saved_at: when it was last saved, for the model: its earlier answers describe the page as it was then
         """
-        self.cancel()
+        self._leave()
         self.turns = []
         self.history = []
         turns = self.restore(state)
@@ -669,7 +680,9 @@ class ChatSession:
         if document.blocked_links:
             notices.append(f'{document.blocked_links} link(s) in this answer were disabled for safety.')
         turn.notices = notices
-        self.on_turn(turn)
+        # An answer that is still stopping after "New chat", such as one with an approval card open, is not shown again.
+        if any(shown_turn is turn for shown_turn in self.turns):
+            self.on_turn(turn)
 
     def _remember(self, turn: Turn) -> None:
         question = turn.question_sent or turn.question

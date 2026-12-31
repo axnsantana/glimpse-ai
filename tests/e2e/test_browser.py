@@ -564,6 +564,92 @@ def test_panel_survives_a_brief_connection_drop(page, serve):
     assert '230' in ask(page, 'Which month has the highest revenue?')
 
 
+def drop_connection(page) -> None:
+    """Going offline alone leaves an open websocket open, so close it as a sleeping laptop or a proxy would."""
+    page.context.set_offline(True)
+    page.evaluate('window.socket.io.engine.close()')
+
+
+def question_box(page):
+    return page.locator('[data-glimpse=panel] form textarea')
+
+
+def test_a_question_sent_while_offline_comes_back_after_the_reload(page, serve):
+    page.goto(serve('01'))
+    open_panel(page)
+    drop_connection(page)
+    page.wait_for_timeout(5000)  # Longer than NiceGUI's reconnect_timeout, so the server forgets this page.
+    question_box(page).fill('Which month has the highest revenue?')
+    question_box(page).press('Enter')
+    status = page.locator('[data-glimpse=panel] .send-status')
+    playwright_api.expect(status).to_contain_text('waiting for the connection')
+    with page.expect_navigation():
+        page.context.set_offline(False)
+    # The panel starts closed on this page, and opens to show the question.
+    playwright_api.expect(question_box(page)).to_have_value('Which month has the highest revenue?')
+    playwright_api.expect(status).to_contain_text('not sent')
+    page.wait_for_timeout(500)
+    assert page.locator('[data-glimpse=panel] .turn').count() == 0, 'It must not be sent without the user'
+    question_box(page).press('Enter')
+    page.locator('[data-glimpse=panel] .turn').wait_for()
+    wait_until_idle(page)
+    assert '230' in page.locator('[data-glimpse=panel] .answer').inner_text()
+    playwright_api.expect(question_box(page)).to_have_value('')
+    playwright_api.expect(status).to_have_text('')
+    page.reload()
+    open_panel(page)
+    playwright_api.expect(question_box(page)).to_have_value('')
+
+
+def test_a_question_sent_during_a_brief_drop_is_asked_once(page, serve):
+    page.goto(serve('01'))
+    open_panel(page)
+    drop_connection(page)
+    question_box(page).fill('Which month has the highest revenue?')
+    question_box(page).press('Enter')
+    question_box(page).press('Enter')
+    page.wait_for_timeout(500)
+    page.context.set_offline(False)
+    page.locator('[data-glimpse=panel] .turn').wait_for(timeout=15000)
+    wait_until_idle(page)
+    assert page.locator('[data-glimpse=panel] .question').all_inner_texts() == ['Which month has the highest revenue?']
+    playwright_api.expect(question_box(page)).to_have_value('')
+
+
+def test_a_question_the_server_never_got_stays_in_the_box(page, serve):
+    page.goto(serve('01'))
+    open_panel(page)
+    page.evaluate("""() => {
+        const emit = window.socket.emit.bind(window.socket);
+        window.socket.emit = (name, ...args) => name === 'event' ? window.socket : emit(name, ...args);
+        window.giveTheSocketBack = () => { window.socket.emit = emit; };
+    }""")
+    question_box(page).fill('Which month has the highest revenue?')
+    question_box(page).press('Enter')
+    status = page.locator('[data-glimpse=panel] .send-status')
+    playwright_api.expect(status).to_contain_text('did not reach', timeout=15000)
+    playwright_api.expect(question_box(page)).to_have_value('Which month has the highest revenue?')
+    page.evaluate('window.giveTheSocketBack()')
+    question_box(page).press('Enter')
+    page.locator('[data-glimpse=panel] .turn').wait_for()
+    wait_until_idle(page)
+    playwright_api.expect(status).to_have_text('')
+
+
+def test_a_question_right_after_new_chat_is_answered_while_the_old_answer_still_stops(page, serve):
+    page.goto(serve('tests/e2e/slow_close_app.py'))
+    question_box(page).fill('first')
+    question_box(page).press('Enter')
+    page.locator('[data-glimpse=panel] .answer', has_text='Answering first').wait_for()
+    page.get_by_role('button', name='New chat').click()
+    page.locator('[data-glimpse=panel] .empty').wait_for()
+    question_box(page).fill('second')
+    question_box(page).press('Enter')
+    page.locator('[data-glimpse=panel] .answer', has_text='Answering second').wait_for(timeout=2500)
+    page.wait_for_timeout(3000)  # The first answer has ended by now, and must not show up.
+    assert page.locator('[data-glimpse=panel] .question').all_inner_texts() == ['second']
+
+
 def test_actions_view_runs_at_once_and_the_approval_card_runs_only_what_was_allowed(page, serve):
     page.goto(serve('12'))
     panel = page.locator('[data-glimpse=panel]')
