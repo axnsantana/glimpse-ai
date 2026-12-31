@@ -557,7 +557,9 @@ def echart(element: Element, walker: Any) -> ElementSnapshot | None:
     options = element.options
     title = _first(options.get('title')).get('text') or nearby_label(element)
     x_axis, y_axis = _first(options.get('xAxis')), _first(options.get('yAxis'))
-    horizontal = y_axis.get('type') == 'category' and x_axis.get('type') != 'category'
+    # As ECharts decides it: an axis with data and no type is a category axis.
+    x_type, y_type = (axis.get('type') or ('category' if axis.get('data') else 'value') for axis in (x_axis, y_axis))
+    horizontal = y_type == 'category' and x_type != 'category'
     category_axis = y_axis if horizontal else x_axis
     categories = category_axis.get('data')
     series_options = options.get('series')
@@ -579,7 +581,7 @@ def echart(element: Element, walker: Any) -> ElementSnapshot | None:
         elif labels:
             series += _echart_parts(item, index, labels, categories, dataset, axis_type, horizontal, column)
         else:
-            series.append(_echart_series(item, index, categories, dataset, horizontal, column))
+            series += _echart_series(item, index, options, categories, dataset, horizontal, column)
         # Without an encode, series that share a dataset take its columns in turn.
         column += len(labels) if labels and dataset else 1
     legend = _first(options.get('legend')).get('selected')
@@ -682,37 +684,113 @@ def _dataset_rows(dataset: dict) -> tuple[list[Any], list[Any]]:
     return names or (first if header else []), [_plain(row) for row in source[int(header):]]
 
 
+_ECHART_POSITIONED = frozenset({'line', 'bar', 'pictorialBar', 'scatter', 'effectScatter', 'heatmap'})
+"""Series types whose rows start with a position. In others, such as a pie, a point's name says what it is."""
+
+
 def _echart_series(
-    options: dict, index: int, categories: list | None, dataset: dict | None, horizontal: bool, column: int,
-) -> Series:
+    options: dict, index: int, chart: dict, categories: list | None, dataset: dict | None, horizontal: bool, column: int,
+) -> list[Series]:
+    """Read a series with one value per point, and what a scatter chart shows beside it: names, sizes and colours."""
     name = str(options.get('name') or f'Series {index + 1}')
     kind = str(options.get('type') or '')
-    data = options.get('data')
-    if data is None and dataset:
-        return _echart_dataset_series(name, kind, options, column, dataset)
-    data = _plain(data) or []
+    if options.get('data') is None and dataset:
+        return _echart_dataset_series(name, kind, options, index, chart, column, dataset)
+    points = _plain(options.get('data')) or []
+    rows = [_plain(point.get('value') if isinstance(point, dict) else point) for point in points]
+    names = [item.get('name') if isinstance(item, dict) else item for item in options.get('dimensions') or []]
+    encode = options.get('encode') or {}
+    keys = _one(encode.get('x', 0)), _one(encode.get('y', 1))
+    x_key, y_key = reversed(keys) if horizontal else keys
+    value_categories = _first(chart.get('xAxis' if horizontal else 'yAxis')).get('data')
     x: list[Any] = []
     y: list[Any] = []
     has_own_x = False
-    for position, point in enumerate(data):
-        value = point.get('value') if isinstance(point, dict) else point
-        if isinstance(point, dict) and point.get('name') is not None:
-            x.append(point['name'])
+    for position, (point, row) in enumerate(zip(points, rows, strict=True)):
+        label = point.get('name') if isinstance(point, dict) else None
+        is_row = isinstance(row, (list, tuple))
+        if is_row and len(row) >= 2 and kind in _ECHART_POSITIONED:
+            x.append(_category(_cell(row, x_key, names), categories))
+            y.append(_category(_cell(row, y_key, names), value_categories))
             has_own_x = True
-            y.append(value[-1] if isinstance(value, (list, tuple)) else value)
-        elif isinstance(value, (list, tuple)) and len(value) >= 2:
-            first, second = (value[1], value[0]) if horizontal else (value[0], value[1])
-            x.append(first)
+            continue
+        if label is not None:
+            x.append(label)
             has_own_x = True
-            y.append(value[-1] if len(value) > 2 else second)
         else:
             x.append(categories[position] if categories and position < len(categories) else position)
-            y.append(value)
+        y.append(row[0] if is_row and row else row)
     known_x = has_own_x or bool(categories)
-    return Series(name=name, kind=kind, x=x if known_x else None, y=y)
+    main = Series(name=name, kind=kind, x=x if known_x else None, y=y)
+    extras: dict[str, list[Any]] = {}
+    if kind in _ECHART_BUBBLES and any(isinstance(row, (list, tuple)) for row in rows):
+        labels = [point.get('name') if isinstance(point, dict) else None for point in points]
+        if any(label is not None for label in labels):
+            extras['name'] = labels
+        extras |= _bubble_values(options, index, chart, names, rows, keys)
+    return [main, *_parts_beside(main, extras)]
 
 
-def _echart_dataset_series(name: str, kind: str, options: dict, column: int, dataset: dict) -> Series:
+def _category(value: Any, categories: Any) -> Any:
+    """The name of a category that a row gives by its position."""
+    if isinstance(categories, list) and isinstance(value, int) and not isinstance(value, bool) and 0 <= value < len(categories):
+        category = categories[value]
+        return category.get('value') if isinstance(category, dict) else category
+    return value
+
+
+_ECHART_BUBBLES = frozenset({'scatter', 'effectScatter'})
+
+
+def _bubble_values(options: dict, index: int, chart: dict, names: list[Any], rows: list[Any],
+                   keys: tuple[Any, Any]) -> dict[str, list[Any]]:
+    """The columns that give points their size or colour. Any other column is not on screen, so it is left out."""
+    width = max((len(row) for row in rows if isinstance(row, (list, tuple))), default=len(names))
+    used = {_position(key, names) for key in keys}
+    found: dict[int, str] = {}
+    size = options.get(':symbolSize')
+    if isinstance(size, str):
+        # The size is a JavaScript function of the row, such as "v => v[2]" or "v => v.population".
+        columns = [int(number) for number in re.findall(r'\[\s*(\d+)\s*\]', size)]
+        words = re.findall(r'\.(\w+)', size) + re.findall(r'\[\s*["\'](.+?)["\']\s*\]', size)
+        columns += [names.index(word) for word in words if word in names]
+        for column in columns or [2]:
+            found.setdefault(column, 'size')
+    visual_maps = chart.get('visualMap')
+    for visual in visual_maps if isinstance(visual_maps, list) else [visual_maps]:
+        if not isinstance(visual, dict):
+            continue
+        targets = visual.get('seriesIndex')
+        if targets not in (None, 'all') and index not in (targets if isinstance(targets, list) else [targets]):
+            continue
+        # As ECharts decides it: without a dimension, the last column.
+        column = _position(visual.get('dimension', width - 1), names)
+        if isinstance(column, int):
+            found.setdefault(column, 'value')
+    values: dict[str, list[Any]] = {}
+    for column, label in found.items():
+        if column in used or not 0 <= column < width:
+            continue
+        label = str(names[column]) if column < len(names) and names[column] else label
+        values[label if label not in values else f'{label} {column + 1}'] = [_cell(row, column, names) for row in rows]
+    return values
+
+
+def _position(key: Any, names: list[Any]) -> Any:
+    return names.index(key) if isinstance(key, str) and key in names else key
+
+
+def _parts_beside(main: Series, parts: dict[str, list[Any]]) -> list[Series]:
+    """More values of the same points, such as the sizes of bubbles, each as a series of its own."""
+    series = _parts(main.name, main.kind, main.x, parts)
+    for item in series:
+        item.hidden = main.hidden
+    return series
+
+
+def _echart_dataset_series(
+    name: str, kind: str, options: dict, index: int, chart: dict, column: int, dataset: dict,
+) -> list[Series]:
     """Read a series from ECharts' dataset.source."""
     names, rows = _dataset_rows(dataset)
     encode = options.get('encode') or {}
@@ -722,9 +800,11 @@ def _echart_dataset_series(name: str, kind: str, options: dict, column: int, dat
     y_name = names[y_key] if isinstance(y_key, int) and 0 <= y_key < len(names) else y_key
     known = y_name in (rows[0] if rows and isinstance(rows[0], dict) else names)
     if not rows or not (known or (isinstance(y_key, int) and isinstance(rows[0], list) and y_key < len(rows[0]))):
-        return Series(name=name, kind=kind, y=[])
-    return Series(name=str(y_name) if known and not options.get('name') else name, kind=kind,
+        return [Series(name=name, kind=kind, y=[])]
+    main = Series(name=str(y_name) if known and not options.get('name') else name, kind=kind,
                   x=[_cell(row, x_key, names) for row in rows], y=[_cell(row, y_key, names) for row in rows])
+    extras = _bubble_values(options, index, chart, names, rows, (x_key, y_key)) if kind in _ECHART_BUBBLES else {}
+    return [main, *_parts_beside(main, extras)]
 
 
 def plotly(element: Element, walker: Any) -> ElementSnapshot | None:
@@ -786,13 +866,16 @@ def _plotly_trace(trace: dict, index: int) -> list[Series]:
         x, y = _plain(trace.get('x')), _plain(trace.get('y'))
         if y is None:
             x, y = None, x
-    return [Series(
+    main = Series(
         name=name,
         kind=kind,
         x=list(x) if x is not None else None,
         y=list(y) if y is not None else [],
         hidden=hidden,
-    )]
+    )
+    sizes = _plain((trace.get('marker') or {}).get('size')) if kind in ('scatter', 'scattergl') else None
+    # One size for every point is only a style.
+    return [main, *_parts_beside(main, {'size': list(sizes)} if isinstance(sizes, list) else {})]
 
 
 def pyplot(element: Element, walker: Any) -> ElementSnapshot | None:

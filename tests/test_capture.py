@@ -454,6 +454,71 @@ async def test_echart_pie_dataset_horizontal_and_preset_legend(user: User):
     assert [s.hidden for s in legend] == [False, True]
 
 
+BUBBLES = [[10, 200, 5], [20, 300, 9]]
+COUNTRIES = ['Spain', 'Italy']
+SIZED = {':symbolSize': 'v => v[2]'}
+READ_BUBBLES = [('S', [10, 20], [200, 300]), ('S size', [10, 20], [5, 9])]
+POPULATION = [READ_BUBBLES[0], ('S population', [10, 20], [5, 9])]
+AS_OBJECTS = [dict(zip(('gdp', 'life', 'population'), row, strict=True)) for row in BUBBLES]
+
+
+@pytest.mark.parametrize('options, series, expected', [
+    ({}, {'data': BUBBLES, **SIZED}, READ_BUBBLES),
+    ({}, {'data': [{'value': row} for row in BUBBLES], ':symbolSize': '([x, y, size]) => size'}, READ_BUBBLES),
+    ({}, {'data': [{'name': name, 'value': row} for name, row in zip(COUNTRIES, BUBBLES, strict=True)], **SIZED},
+     [READ_BUBBLES[0], ('S name', [10, 20], COUNTRIES), READ_BUBBLES[1]]),
+    ({}, {'data': [[5, 10, 200], [9, 20, 300]], 'encode': {'x': 1, 'y': 2}, ':symbolSize': 'v => v[0]'}, READ_BUBBLES),
+    ({}, {'data': BUBBLES, 'dimensions': ['gdp', 'life', 'population'], **SIZED}, POPULATION),
+    ({'dataset': {'source': [['gdp', 'life', 'population'], *BUBBLES]}}, SIZED, POPULATION),
+    ({'dataset': {'source': AS_OBJECTS}}, {':symbolSize': 'v => v.population'}, POPULATION),
+    ({'dataset': {'source': AS_OBJECTS}}, {':symbolSize': 'v => v["population"]'}, POPULATION),
+    ({'visualMap': {}}, {'data': BUBBLES}, [READ_BUBBLES[0], ('S value', [10, 20], [5, 9])]),
+    ({'visualMap': [{'dimension': 1}, {'seriesIndex': 3}]}, {'data': BUBBLES}, READ_BUBBLES[:1]),
+    # A column that nothing on the chart draws is not on screen, so the assistant does not get it.
+    ({}, {'data': [[10, 200, 'secret'], [20, 300, 'secret']], 'symbolSize': 20}, READ_BUBBLES[:1]),
+    ({'xAxis': {'data': ['9h', '10h']}, 'yAxis': {'type': 'category', 'data': ['Mon', 'Tue']}},
+     {'data': [[1, 0, 5], [0, 1, 9]], **SIZED}, [('S', ['10h', '9h'], ['Mon', 'Tue']), ('S size', ['10h', '9h'], [5, 9])]),
+    ({}, {'type': 'line', 'data': BUBBLES}, READ_BUBBLES[:1]),
+    ({'yAxis': {'type': 'category', 'data': ['a', 'b']}}, {'type': 'bar', 'data': [[7, 'a', 1], [8, 'b', 2]]},
+     [('S', ['a', 'b'], [7, 8])]),
+])
+async def test_echart_rows_with_more_than_x_and_y(user: User, options, series, expected):
+    @ui.page('/')
+    def page():
+        ui.echart({'xAxis': {}, 'yAxis': {}, **options, 'series': [{'type': 'scatter', 'name': 'S', **series}]})
+        attach()
+
+    chart = next(element for element in (await capture(user)).elements if element.kind == 'chart')
+    assert [(s.name, s.x, s.y) for s in chart.series] == expected
+    assert {s.chart_name for s in chart.series} == {'S'}
+
+
+async def test_plotly_bubble_sizes(user: User):
+    @ui.page('/')
+    def page():
+        figure = go.Figure(go.Scatter(name='S', x=[10, 20], y=[200, 300], mode='markers', marker={'size': [5, 9]},
+                                      visible='legendonly'))
+        figure.add_scatter(name='Plain', x=[1], y=[2], marker={'size': 12})
+        ui.plotly(figure)
+        attach()
+
+    chart = next(element for element in (await capture(user)).elements if element.kind == 'chart')
+    assert [(s.name, s.x, s.y) for s in chart.series] == [*READ_BUBBLES, ('Plain', [1], [2])]
+    assert [s.hidden for s in chart.series] == [True, True, False]
+
+
+async def test_names_of_bubbles_are_redacted(user: User):
+    @ui.page('/')
+    def page():
+        ui.echart({'xAxis': {}, 'yAxis': {},
+                   'series': [{'type': 'scatter', 'data': [{'name': 'ana@example.com', 'value': [1, 2]}]}]})
+        attach(redact=lambda text: text.replace('ana@example.com', '[email]'))
+
+    page_context = await capture(user)
+    assert 'ana@example.com' not in page_context.rendered
+    assert '[email]' in page_context.rendered
+
+
 DAYS = ['2026-12-28', '2026-12-29', '2026-12-30']
 CANDLES = [[100, 105, 98, 107], [105, 102, 101, 106], [102, 110, 100, 111]]
 READ_CANDLES = [('ACME open', DAYS, [100, 105, 102]), ('ACME close', DAYS, [105, 102, 110]),

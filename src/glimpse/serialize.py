@@ -174,7 +174,8 @@ def _one_series_lines(element_id: str, series: Series, detail: Detail) -> list[s
     sketch_size = min(detail.points, 24)
     summary = summarize_series(series.y, series.x, sketch_points=sketch_size)
     if not summary.get('numeric'):
-        return [f'{title}: {len(series.y):,} points with no numeric values']
+        return [f'{title}: {len(series.y):,} points with no numeric values{window}. '
+                f'Call get_series("{element_id}") to read them.']
     change = summary['change_percent']
     lines = [
         f'{title}: showing a summary of {len(series.y):,} points{window}. '
