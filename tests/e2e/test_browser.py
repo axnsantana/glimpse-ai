@@ -7,6 +7,7 @@ Run with: pytest -m e2e
 from __future__ import annotations
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -223,6 +224,38 @@ def test_probe_reads_real_chart_zoom_and_legend(page, serve):
     assert 'Hidden by the user: Cost' in sent
     assert 'Series "Cost"' not in sent
     assert 'Jan=' not in sent.split('Monthly revenue')[1].split('Revenue by product')[0], 'January is zoomed out'
+
+
+def test_zoomed_scatter_charts_send_the_points_the_browser_draws(browser, serve):
+    # A date without a time zone is in the browser's, so the browser is in another one than the server.
+    page = browser.new_context(timezone_id='America/New_York').new_page()
+    page.goto(serve('tests/e2e/zoomed_scatter_app.py'))
+    page.wait_for_function("() => document.querySelectorAll('.js-plotly-plot .scatterlayer .points').length === 7")
+    drawn = page.evaluate("""() => {
+        const drawn = {};
+        for (const element of document.querySelectorAll('.nicegui-echart')) {
+            const series = getElement(element).chart.getModel().getSeries().pop();
+            const data = series.getData();
+            drawn[series.name] = Array.from({length: data.count()}, (_, i) => data.getRawIndex(i));
+        }
+        for (const plot of document.querySelectorAll('.js-plotly-plot')) {
+            const {xaxis, yaxis} = plot._fullLayout;
+            const inside = (axis, value) => axis.d2p(value) >= 0 && axis.d2p(value) <= axis._length;
+            const {name, x, y} = plot.data[0];
+            drawn[name] = x.map((_, i) => i).filter((i) => inside(xaxis, x[i]) && inside(yaxis, y[i]));
+        }
+        return drawn;
+    }""")
+    assert len(drawn) == 15 and all(drawn.values())
+    open_panel(page)
+    ask(page, 'What is on this page?')
+    sent = what_was_sent(page)
+    for name, expected in drawn.items():
+        # With a second axis zoomed, the sizes hold the points' places in the data.
+        title = f'{name} size' if name[0] in 'BQ' else name
+        line = next(line for line in sent.splitlines() if f'Series "{title}"' in line)
+        assert [int(y) for y in re.findall(r'=(\d+)(?=[,;\s]|$)', line.split('points', 1)[1])] == expected, line
+    page.context.close()
 
 
 def test_real_plotly_figure_and_table_sort_are_read(page, serve):
