@@ -211,7 +211,8 @@ def _steps_to(element: Element) -> tuple[tuple[int, Any], ...]:
 
 def pad_actions(pad: ScratchPad, page: PageContext) -> list[Action]:
     """The tools for the pad. They only change the pad, so they run without asking, and each one offers Undo."""
-    sources = {element.id: element for element in page.elements if element.table is not None or element.series}
+    sources = {element.id: element for element in page.elements if element.table is not None
+               or any(series.readable for series in element.series or ())}
     labels = pad.labels
     replaces = {'type': 'string', 'title': 'replaces',
                 'description': 'To change an item, its id, such as pad-1. The new one takes its place.'}

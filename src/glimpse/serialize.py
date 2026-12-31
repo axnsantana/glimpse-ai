@@ -161,6 +161,8 @@ def _series_lines(element_id: str, series_list: list[Series], detail: Detail) ->
 
 def _one_series_lines(element_id: str, series: Series, detail: Detail) -> list[str]:
     title = f'  Series "{_clip(series.name, 120)}"' + (f' ({series.kind})' if series.kind else '')
+    if not series.readable:
+        return [f'{title}: drawn on the chart, but its data cannot be read as text']
     window = ''
     if series.total_points is not None and series.total_points != len(series.y):
         window = f', zoomed to {len(series.y):,} of {series.total_points:,} points'
@@ -244,8 +246,8 @@ def _facts(element: ElementSnapshot) -> dict[str, str]:
         total, source = len(element.table.rows), element.table.source_rows
         facts['number of rows'] = f'{total:,}' + (f' of {source:,}, filtered' if source not in (None, total) else '')
     if element.series is not None:
-        facts['points shown'] = ', '.join(f'{_clip(series.name, 40)} {len(series.y):,}' for series in element.series[:8]
-                                          if not series.hidden) or 'none'
+        points = [f'{_clip(series.name, 40)} {len(series.y):,}' for series in element.points[:8]]
+        facts['points shown'] = ', '.join(points) or 'none'
     facts['on screen'] = f'no ({_clip(element.hidden_reason, 80)})' if element.hidden_reason else 'yes'
     return facts
 
@@ -279,6 +281,8 @@ def json_serializer(page: PageContext, detail: Detail) -> str:
 
 
 def _json_series(series: Series, detail: Detail) -> dict[str, Any]:
+    if not series.readable:
+        return {'name': series.name, 'kind': series.kind, 'readable': False}
     if len(series.y) <= detail.points:
         return {'name': series.name, 'x': series.x, 'y': series.y}
     return {'name': series.name, 'summary': summarize_series(series.y, series.x, sketch_points=min(detail.points, 24))}

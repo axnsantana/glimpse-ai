@@ -443,6 +443,110 @@ _ECHART_PARTS = MappingProxyType({
 """Series whose points hold several values, in the order ECharts reads them."""
 
 
+_ECHART_DRAWN_ONLY = frozenset({'radar', 'graph', 'sankey', 'chord', 'tree', 'themeRiver', 'parallel',
+                                'lines', 'custom', 'surface', 'flowGL', 'graphGL', 'linesGL'})
+"""Series types whose data is lost as a list of points, so an image tells more."""
+
+
+def _echart_is_drawn_only(options: dict, dataset: dict | None) -> bool:
+    kind = str(options.get('type') or '')
+    data = _plain(options.get('data'))
+    data = data if isinstance(data, list) else []
+    if dataset and 'transform' in dataset and dataset.get('source') is None:
+        return True  # The browser computes the data, so it is not here to read.
+    if kind in ('treemap', 'sunburst'):
+        return any(isinstance(item, dict) and item.get('children') for item in data)
+    return kind in _ECHART_DRAWN_ONLY or kind.endswith('3D')
+
+
+MAX_HEATMAP_ROWS = 50
+"""A heatmap with more rows is a picture rather than a table, so it is left to an image."""
+
+
+def _heatmap(name: str, kind: str, columns: list[Any] | None, rows: list[Any], cells: list[list[Any]],
+             hidden: bool = False) -> list[Series]:
+    """One series for each row of a heatmap, named after the row, with the columns as x."""
+    if len(rows) > MAX_HEATMAP_ROWS:
+        return [_drawn_only(name, kind, hidden)]
+    return [Series(name=f'{name} {row}', kind=kind, x=None if columns is None else list(columns), y=values, part_of=name,
+                   hidden=hidden, visual=True) for row, values in zip(rows, cells, strict=True)]
+
+
+def _axis_position(value: Any, categories: list[Any], open_ended: bool) -> int | None:
+    """Where a cell sits on an axis: by the name of its category, or by its position."""
+    if value in categories and not isinstance(value, int):
+        return categories.index(value)
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < len(categories):
+        return value
+    if open_ended and isinstance(value, str) and value != '-':
+        categories.append(value)
+        return len(categories) - 1
+    return None
+
+
+def _echart_heatmap(name: str, options: dict, chart: dict, dataset: dict | None) -> list[Series]:
+    """Read [x, y, value] cells on two category axes. Any other heatmap is left to an image."""
+    axes: list[list[Any]] = []
+    listed: list[bool] = []
+    for key in ('xAxis', 'yAxis'):
+        given = chart.get(key)
+        given = given if isinstance(given, list) else [given]
+        position = options.get(f'{key}Index') or 0
+        axis = given[position] if isinstance(position, int) and 0 <= position < len(given) else None
+        axis = axis if isinstance(axis, dict) else {}
+        data = _plain(axis.get('data'))
+        if (axis.get('type') or ('category' if data else 'value')) != 'category':
+            return [_drawn_only(name, 'heatmap')]
+        axes.append([item.get('value') if isinstance(item, dict) else item for item in data or []])
+        listed.append(bool(data))
+    if options.get('coordinateSystem', 'cartesian2d') != 'cartesian2d':
+        return [_drawn_only(name, 'heatmap')]
+    if dataset is not None:
+        names, rows = _dataset_rows(dataset)
+    else:
+        names, rows = [], [_plain(point.get('value') if isinstance(point, dict) else point)
+                           for point in _plain(options.get('data')) or []]
+    encode = options.get('encode') or {}
+    keys = [_one(encode.get(key, index)) for index, key in enumerate(('x', 'y', 'value'))]
+    cells: dict[tuple[int, int], Any] = {}
+    for row in rows:
+        x, y, value = (_cell(row, key, names) for key in keys)
+        column, line = _axis_position(x, axes[0], not listed[0]), _axis_position(y, axes[1], not listed[1])
+        if column is not None and line is not None:
+            cells[line, column] = value
+    if rows and not cells:
+        return [_drawn_only(name, 'heatmap')]
+    columns, lines = axes
+    return _heatmap(name, 'heatmap', columns, lines,
+                    [[cells.get((line, column)) for column in range(len(columns))] for line in range(len(lines))])
+
+
+def _plotly_heatmap(name: str, trace: dict, hidden: bool) -> list[Series]:
+    """Read a heatmap whose z is a list of rows. Any other form is left to an image."""
+    z = trace.get('z')
+    cells = _plain(z)
+    if isinstance(z, dict) and isinstance(cells, list):
+        shape = [int(part) for part in re.findall(r'\d+', str(z.get('shape') or ''))]
+        width = shape[1] if len(shape) == 2 else 0
+        cells = [cells[start:start + width] for start in range(0, len(cells), width)] if width else None
+    cells = [_plain(row) for row in cells] if isinstance(cells, list) else []
+    width = len(cells[0]) if cells and isinstance(cells[0], list) else 0
+    columns, rows = _plain(trace.get('x')), _plain(trace.get('y'))
+    fits = (width and all(isinstance(row, list) and len(row) == width for row in cells) and not trace.get('transpose')
+            and (columns is None or len(columns) == width) and (rows is None or len(rows) == len(cells)))
+    if not fits:
+        return [_drawn_only(name, 'heatmap', hidden)]
+    return _heatmap(name, 'heatmap', columns, rows or [f'row {index}' for index in range(len(cells))], cells, hidden)
+
+
+def _drawn_only(name: str, kind: str, hidden: bool = False) -> Series:
+    return Series(name=name, kind=kind, y=[], hidden=hidden, readable=False)
+
+
+def _any_readable(series: list[Series]) -> bool:
+    return not series or any(item.readable for item in series)
+
+
 def _parts(name: str, kind: str, x: list[Any] | None, parts: dict[str, list[Any]]) -> list[Series]:
     """One series for each value of a candlestick or a box, all with the same x."""
     return [Series(name=f'{name} {part}', kind=kind, x=None if x is None else list(x), y=y, part_of=name)
@@ -467,7 +571,12 @@ def echart(element: Element, walker: Any) -> ElementSnapshot | None:
             continue
         dataset = _echart_dataset(options.get('dataset'), item) if item.get('data') is None else None
         labels = _ECHART_PARTS.get(str(item.get('type')))
-        if labels:
+        if _echart_is_drawn_only(item, dataset):
+            series.append(_drawn_only(str(item.get('name') or f'Series {index + 1}'), str(item.get('type') or '')))
+        elif item.get('type') == 'heatmap' and item.get('coordinateSystem') != 'calendar':
+            # On a calendar there is one value for each date, which reads like a line.
+            series += _echart_heatmap(str(item.get('name') or f'Series {index + 1}'), item, options, dataset)
+        elif labels:
             series += _echart_parts(item, index, labels, categories, dataset, axis_type, horizontal, column)
         else:
             series.append(_echart_series(item, index, categories, dataset, horizontal, column))
@@ -483,7 +592,8 @@ def echart(element: Element, walker: Any) -> ElementSnapshot | None:
         state['x_axis'] = x_axis['name']
     if y_axis.get('name'):
         state['y_axis'] = y_axis['name']
-    snapshot = _snapshot(element, walker, 'chart', label=str(title or ''), series=series, state=state)
+    snapshot = _snapshot(element, walker, 'chart', label=str(title or ''), series=series, state=state,
+                         readable=_any_readable(series))
     walker.probe_echart(element, snapshot, axis_type)
     return snapshot
 
@@ -631,7 +741,8 @@ def plotly(element: Element, walker: Any) -> ElementSnapshot | None:
         axis_title = axis_title.get('text') if isinstance(axis_title, dict) else axis_title
         if axis_title:
             state[name] = axis_title
-    snapshot = _snapshot(element, walker, 'chart', label=str(title or nearby_label(element)), series=series, state=state)
+    snapshot = _snapshot(element, walker, 'chart', label=str(title or nearby_label(element)), series=series, state=state,
+                         readable=_any_readable(series))
     walker.probe_plotly(element, snapshot, traces)
     return snapshot
 
@@ -644,11 +755,23 @@ _PLOTLY_PARTS = MappingProxyType({
 """Traces that hold several values per point, each in its own attribute."""
 
 
+_PLOTLY_DRAWN_ONLY = frozenset({
+    'contour', 'contourcarpet', 'carpet', 'scattercarpet', 'surface', 'mesh3d', 'cone', 'streamtube', 'volume',
+    'isosurface', 'scatter3d', 'choropleth', 'choroplethmap', 'choroplethmapbox', 'densitymap', 'densitymapbox',
+    'scattergeo', 'scattermap', 'scattermapbox', 'scatterpolar', 'scatterpolargl', 'barpolar', 'scatterternary',
+    'scattersmith', 'sankey', 'parcoords', 'parcats', 'splom', 'table', 'indicator', 'image'})
+"""Trace types whose data is lost as a list of points, so an image tells more."""
+
+
 def _plotly_trace(trace: dict, index: int) -> list[Series]:
     """The series of one trace: usually one, and one for each value of a candlestick or a precomputed box."""
     kind = str(trace.get('type') or 'scatter')
     name = str(trace.get('name') or f'Trace {index + 1}')
     hidden = trace.get('visible') in (False, 'legendonly')
+    if kind == 'heatmap':
+        return _plotly_heatmap(name, trace, hidden)
+    if kind in _PLOTLY_DRAWN_ONLY:
+        return [_drawn_only(name, kind, hidden)]
     parts = {label: list(values) for label, attribute in _PLOTLY_PARTS.get(kind, {}).items()
              if (values := _plain(trace.get(attribute))) is not None}
     if parts:
@@ -659,8 +782,6 @@ def _plotly_trace(trace: dict, index: int) -> list[Series]:
         return series
     if 'values' in trace:
         x, y = _plain(trace.get('labels')), _plain(trace.get('values'))
-    elif 'z' in trace:
-        x, y = None, _flatten(_plain(trace.get('z')))
     else:
         x, y = _plain(trace.get('x')), _plain(trace.get('y'))
         if y is None:
@@ -672,15 +793,6 @@ def _plotly_trace(trace: dict, index: int) -> list[Series]:
         y=list(y) if y is not None else [],
         hidden=hidden,
     )]
-
-
-def _flatten(value: Any) -> list[Any]:
-    if not isinstance(value, list):
-        return []
-    flat: list[Any] = []
-    for item in value:
-        flat.extend(_flatten(item) if isinstance(item, list) else [item])
-    return flat
 
 
 def pyplot(element: Element, walker: Any) -> ElementSnapshot | None:

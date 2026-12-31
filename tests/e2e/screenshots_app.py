@@ -66,6 +66,15 @@ def index() -> None:
         glimpse.describe(figure, id='magenta-plot', screenshot=True)
         diagram = ui.mermaid('graph LR; Start --> Finish')
         glimpse.describe(diagram, id='flow', screenshot=True)
+    # No screenshot=True here: text cannot hold a heatmap, so screenshots='unreadable' covers it.
+    heatmap = ui.echart({
+        'animation': False, 'xAxis': {'type': 'category', 'data': ['Mon', 'Tue']},
+        'yAxis': {'type': 'category', 'data': ['AM', 'PM']},
+        'series': [{'type': 'heatmap', 'name': 'Load', 'itemStyle': {'color': '#ff0000'},
+                    'data': [[0, 0, 1], [1, 0, 2], [0, 1, 3], [1, 1, 4]]}],
+        'visualMap': {'show': False, 'min': 0, 'max': 4, 'inRange': {'color': ['#ff0000', '#ff0000']}},
+    }).classes('w-80 h-60')
+    glimpse.describe(heatmap, id='load-heatmap')
     world = ui.leaflet(center=(40.4, -3.7), zoom=5).classes('w-80 h-60')
     world.marker(latlng=(40.4, -3.7))
     # An area east of the marker. Leaflet draws it in an SVG that it moves with a CSS transform.
