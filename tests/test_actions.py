@@ -697,3 +697,25 @@ async def test_maps_get_zoom_map_and_report_where_they_are(user: User):
     assert set(seen['tools']) == {'zoom_map', 'set_series_visible'}, 'a pie has no axis to zoom'
     assert seen['tools']['zoom_map']['required'] == ['element_id', 'latitude', 'longitude']
     assert 'Applied state: center: {"lat": 40.4168, "lng": -3.7038}; zoom: 6' in seen['text']
+
+
+@pytest.mark.parametrize('config, rounds, setting', [({}, 1, 'max_tool_rounds='), ({'budget': 8000}, 9, 'budget=')])
+async def test_a_blank_answer_after_an_action_says_so(caplog, config, rounds, setting):
+    from glimpse.engines.direct import RoundResult, ToolCall
+    from tests.test_engines import ScriptedProvider, table_page
+
+    @glimpse.action(level='view')
+    def act() -> str:
+        """Act."""
+        return 'Acted.'
+
+    read = [ToolCall(f'r{i}', 'get_rows', {'element_id': 'table-1', 'limit': 200}) for i in range(4)]
+    provider = ScriptedProvider([RoundResult(tool_calls=[ToolCall('a', 'act', {}), *read])], [RoundResult()])
+    session = session_with(glimpse.DirectEngine('m', provider=provider, max_tool_rounds=rounds), [act], table_page(), **config)
+    await session.ask('Act')
+    turn = session.turns[-1]
+    assert provider.record['use_tools'] == [True, False]
+    assert 'No more tool calls are possible' in provider.record['results'][0][-1][1]
+    assert turn.status == 'done' and turn.notices == ['The assistant finished without writing an answer.']
+    assert 'try again' not in str(turn.view())
+    assert setting in caplog.text and 'act(): done' in session.history[-1].content

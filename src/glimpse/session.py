@@ -589,9 +589,13 @@ class ChatSession:
         turn.text = strip_actions_note(turn.text)
         if not turn.follow_ups_sent:
             turn.follow_ups = written if page.follow_ups else []
-        if turn.status != 'error' and not turn.text.strip() and not turn.actions:
+        if turn.status != 'error' and not turn.text.strip():
             log.warning('Glimpse: the engine finished without writing an answer.')
-            turn.status, turn.error = 'error', 'The assistant finished without writing an answer. Please try again.'
+            if turn.actions:
+                # Not an error, and no advice to try again: that could run the actions a second time.
+                turn.engine_notices.append('The assistant finished without writing an answer.')
+            else:
+                turn.status, turn.error = 'error', 'The assistant finished without writing an answer. Please try again.'
         self._report_usage(turn, usage)
 
     async def _stream(self, turn: Turn, messages: list[Message], page: PageContext) -> AsyncIterator[Any]:

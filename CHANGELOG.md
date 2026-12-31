@@ -9,6 +9,8 @@
 - **Heatmaps are read with their rows and columns.** Each row is a series named after it, such as "Load Monday". Before, the row was lost. With `screenshots="unreadable"` or `True`, the assistant can also look at an image of them. A heatmap of more than 50 rows is left to the image.
 - **Complex charts are shown to the assistant as images.** Radar charts, graphs, Sankey diagrams, trees, polar, 3D and custom charts lose their meaning as text, and the assistant got partial or misleading numbers. It is now told that their data cannot be read, and with `screenshots="unreadable"` or `True` it can look at an image of them. If you use that setting, images of these charts can now reach your model, unless you set `glimpse.describe(chart, screenshot=False)`. Without screenshots, the assistant says it cannot read them. See [docs/screenshots.md](docs/screenshots.md#complex-charts).
 - **Fixed: ECharts datasets without a header row lost their first row,** and a series that names its dataset with `datasetIndex` or `datasetId` was read from the first one.
+- **Fixed: an answer could stay blank with no message.** When the assistant acted on the page and then wrote nothing, the panel showed the action and no answer. It now says "The assistant finished without writing an answer.", and the server log has a warning. It does not suggest trying again, because that could repeat the action.
+- **The model is told when its tools are turned off.** The direct and council engines turn them off when the token budget or the tool rounds run out, and now ask the model to answer from what it has. If it still writes nothing, the log names the setting to raise: `budget=` or `max_tool_rounds=`.
 
 ## 0.9.0 (2026-12-27)
 

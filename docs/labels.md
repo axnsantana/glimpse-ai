@@ -125,6 +125,7 @@ What the assistant says about its own work. Names that start with `setup_` are e
 | `cut_off` | This answer was cut off because it reached the output limit. |
 | `filtered` | The model provider filtered this answer. |
 | `invalid_tool_call` | The model sent an invalid tool call. |
+| `no_answer` | The assistant finished without writing an answer. |
 | `history_failed` | Your conversations could not be loaded. |
 | `history_delete_failed` | The conversation could not be deleted. |
 | `not_saved` | This conversation could not be saved. |
