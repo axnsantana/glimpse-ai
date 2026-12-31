@@ -644,6 +644,27 @@ def test_view_actions_open_the_tab_filter_sort_zoom_and_undo_in_a_real_browser(p
     _undo_last(page)
     page.wait_for_function(f"() => {visits}.layout.xaxis.autorange === true")
 
+    # A candlestick is read as four series, zoomed together, and hidden whole, also by the name of one part.
+    answer = ask(page, 'zoom_chart {"pick": 4, "from_value": "Tue 22 Dec", "to_value": "Wed 23 Dec"}')
+    assert answer.startswith('Zoomed Prices'), answer
+    answer = ask(page, 'zoom_chart {"pick": 5, "from_value": "2026-12-22", "to_value": "2026-12-23"}')
+    assert answer.startswith('Zoomed'), answer
+    ask(page, 'nothing {}')
+    sent = what_was_sent(page)
+    for name, days in (('ACME', ('Tue 22 Dec', 'Wed 23 Dec')), ('Fund', ('2026-12-22', '2026-12-23'))):
+        for part, value in (('open', 101), ('close', 106), ('low', 99), ('high', 108)):
+            line = f'Series "{name} {part}" (candlestick), zoomed to 2 of 7 points: {days[0]}={value}, {days[1]}={value + 1}'
+            assert line in sent, line
+    assert ask(page, 'set_series_visible {"pick": 4, "series": "acme close", "visible": false}').startswith('Hid ACME on')
+    assert ask(page, 'set_series_visible {"pick": 5, "series": "Fund", "visible": false}').startswith('Hid Fund on')
+    prices = "getElement(document.querySelectorAll('.nicegui-echart')[2]).chart"
+    assert page.evaluate(f"() => {prices}.getOption().legend[0].selected.ACME") is False
+    assert page.evaluate("() => document.querySelectorAll('.js-plotly-plot')[2].data[0].visible") == 'legendonly'
+    ask(page, 'nothing {}')
+    sent = what_was_sent(page)
+    assert 'Hidden by the user: ACME\n' in sent and 'Hidden by the user: Fund\n' in sent
+    assert '(candlestick)' not in sent and 'Series "Average"' in sent
+
     # The map moves to a place, the page state says where it is, and Undo moves it back.
     answer = ask(page, 'zoom_map {"latitude": 41.65, "longitude": -0.88, "zoom": 10}')
     assert answer.startswith('Moved Depots to 41.65, -0.88 at zoom 10'), answer

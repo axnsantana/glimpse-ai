@@ -149,7 +149,7 @@ def _stats_text(stats: dict[str, Any], detail: Detail) -> str:
 
 def _series_lines(element_id: str, series_list: list[Series], detail: Detail) -> list[str]:
     lines: list[str] = []
-    hidden = [series.name for series in series_list if series.hidden]
+    hidden = list(dict.fromkeys(series.chart_name for series in series_list if series.hidden))
     if hidden:
         lines.append(f'  Hidden by the user: {_clip(", ".join(hidden), 300)}')
     for series in series_list:

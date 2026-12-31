@@ -17,7 +17,7 @@ from nicegui.client import Client
 from nicegui.element import Element
 
 from ...config import GlimpseConfig
-from ...page import ElementSnapshot, PageContext
+from ...page import ElementSnapshot, PageContext, Series
 from . import _compat, extractors, probe
 
 log = logging.getLogger('glimpse')
@@ -51,7 +51,7 @@ class Walker:
         self.withheld = 0
         self.grids: list[tuple[Element, ElementSnapshot]] = []
         self.echarts: list[tuple[Element, ElementSnapshot, str]] = []
-        self.plotlies: list[tuple[Element, ElementSnapshot]] = []
+        self.plotlies: list[tuple[Element, ElementSnapshot, list[list[Series]]]] = []
         self.reveals: list[tuple[ElementSnapshot, tuple[RevealStep, ...]]] = []
         """Snapshots off screen, with the steps that bring each on screen, outermost first."""
         self._path: list[RevealStep | None] = []
@@ -65,8 +65,8 @@ class Walker:
     def probe_echart(self, element: Element, snapshot: ElementSnapshot, axis_type: str) -> None:
         self.echarts.append((element, snapshot, axis_type))
 
-    def probe_plotly(self, element: Element, snapshot: ElementSnapshot) -> None:
-        self.plotlies.append((element, snapshot))
+    def probe_plotly(self, element: Element, snapshot: ElementSnapshot, traces: list[list[Series]]) -> None:
+        self.plotlies.append((element, snapshot, traces))
 
     def walk(self, element: Element, section: str = '') -> None:
         names = _compat.class_names(element)

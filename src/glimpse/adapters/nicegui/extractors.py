@@ -8,6 +8,7 @@ import re
 import struct
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 from nicegui.element import Element
@@ -435,6 +436,19 @@ def _decode_bdata(value: dict) -> list[Any]:
     return list(struct.unpack(f'<{len(raw) // struct.calcsize(code)}{code}', raw))
 
 
+_ECHART_PARTS = MappingProxyType({
+    'candlestick': ('open', 'close', 'low', 'high'),
+    'boxplot': ('min', 'Q1', 'median', 'Q3', 'max'),
+})
+"""Series whose points hold several values, in the order ECharts reads them."""
+
+
+def _parts(name: str, kind: str, x: list[Any] | None, parts: dict[str, list[Any]]) -> list[Series]:
+    """One series for each value of a candlestick or a box, all with the same x."""
+    return [Series(name=f'{name} {part}', kind=kind, x=None if x is None else list(x), y=y, part_of=name)
+            for part, y in parts.items()]
+
+
 def echart(element: Element, walker: Any) -> ElementSnapshot | None:
     options = element.options
     title = _first(options.get('title')).get('text') or nearby_label(element)
@@ -445,13 +459,24 @@ def echart(element: Element, walker: Any) -> ElementSnapshot | None:
     series_options = options.get('series')
     if isinstance(series_options, dict):
         series_options = [series_options]
-    dataset = _first(options.get('dataset')).get('source')
-    series = [_echart_series(item, index, categories, dataset, horizontal)
-              for index, item in enumerate(series_options or []) if isinstance(item, dict)]
+    axis_type = str(category_axis.get('type') or ('category' if categories else 'value'))
+    series: list[Series] = []
+    column = 1
+    for index, item in enumerate(series_options or []):
+        if not isinstance(item, dict):
+            continue
+        dataset = _echart_dataset(options.get('dataset'), item) if item.get('data') is None else None
+        labels = _ECHART_PARTS.get(str(item.get('type')))
+        if labels:
+            series += _echart_parts(item, index, labels, categories, dataset, axis_type, horizontal, column)
+        else:
+            series.append(_echart_series(item, index, categories, dataset, horizontal, column))
+        # Without an encode, series that share a dataset take its columns in turn.
+        column += len(labels) if labels and dataset else 1
     legend = _first(options.get('legend')).get('selected')
     if isinstance(legend, dict):
         for item in series:
-            if legend.get(item.name) is False:
+            if legend.get(item.chart_name) is False:
                 item.hidden = True
     state: dict[str, Any] = {}
     if x_axis.get('name'):
@@ -459,18 +484,102 @@ def echart(element: Element, walker: Any) -> ElementSnapshot | None:
     if y_axis.get('name'):
         state['y_axis'] = y_axis['name']
     snapshot = _snapshot(element, walker, 'chart', label=str(title or ''), series=series, state=state)
-    walker.probe_echart(element, snapshot, str(category_axis.get('type') or ('category' if categories else 'value')))
+    walker.probe_echart(element, snapshot, axis_type)
     return snapshot
 
 
+def _echart_dataset(datasets: Any, options: dict) -> dict:
+    """The dataset a series reads. One that the browser computes with a transform has no source here."""
+    if isinstance(datasets, dict):
+        datasets = [datasets]
+    datasets = [item for item in datasets or [] if isinstance(item, dict)]
+    wanted = options.get('datasetId')
+    if wanted is not None:
+        return next((item for item in datasets if item.get('id') == wanted), {})
+    position = options.get('datasetIndex') or 0
+    return datasets[position] if isinstance(position, int) and 0 <= position < len(datasets) else {}
+
+
+def _echart_parts(
+    options: dict, index: int, labels: tuple[str, ...], categories: list | None, dataset: dict | None,
+    axis_type: str, horizontal: bool, column: int,
+) -> list[Series]:
+    """Read a candlestick or a boxplot, where every number of a row is a value."""
+    name = str(options.get('name') or f'Series {index + 1}')
+    kind = str(options['type'])
+    if axis_type != 'category':
+        horizontal = options.get('layout') == 'vertical'
+    base, values = ('y', 'x') if horizontal else ('x', 'y')
+    encode = options.get('encode') or {}
+    if dataset is not None:
+        names, rows = _dataset_rows(dataset)
+        own_x = True
+    else:
+        names = []
+        rows = [point.get('value') if isinstance(point, dict) else point for point in _plain(options.get('data')) or []]
+        rows = [_plain(row) for row in rows]
+        # On a category axis, a row holds only the values, and its position gives the category.
+        own_x = axis_type != 'category' or base in encode
+        column = 1 if own_x else 0
+    names = [item.get('name') if isinstance(item, dict) else item for item in options.get('dimensions') or names]
+    x_key = _one(encode.get(base, 0))
+    keys = encode.get(values)
+    if keys is None:
+        keys = range(column, column + len(labels))
+    if isinstance(keys, (str, int)) or len(keys) < len(labels) or not rows:
+        return [Series(name=name, kind=kind, y=[])]
+    x: list[Any] | None = None
+    if own_x:
+        x = [_cell(row, x_key, names) for row in rows]
+    if categories:
+        # A row can name its category by position.
+        positions = range(len(rows)) if x is None else x
+        x = [categories[item] if isinstance(item, int) and 0 <= item < len(categories) else item for item in positions]
+    return _parts(name, kind, x, {label: [_cell(row, key, names) for row in rows]
+                                  for label, key in zip(labels, keys, strict=False)})
+
+
+def _one(value: Any) -> Any:
+    return value[0] if isinstance(value, (list, tuple)) and value else value
+
+
+def _cell(row: Any, key: Any, names: list[Any]) -> Any:
+    """One value of a row, by the name or the position of its column. ECharts writes a missing value as "-"."""
+    if isinstance(row, dict):
+        value = row.get(names[key] if isinstance(key, int) and key < len(names) else key)
+    else:
+        position = names.index(key) if isinstance(key, str) and key in names else key
+        found = isinstance(row, (list, tuple)) and isinstance(position, int) and 0 <= position < len(row)
+        value = row[position] if found else None
+    return None if value == '-' else value
+
+
+def _dataset_rows(dataset: dict) -> tuple[list[Any], list[Any]]:
+    """The column names and the rows of an ECharts dataset: rows of objects, or of arrays with or without a header."""
+    source = _plain(dataset.get('source'))
+    names = [item.get('name') if isinstance(item, dict) else item for item in dataset.get('dimensions') or []]
+    if not isinstance(source, list) or not source:
+        return names, []
+    first = _plain(source[0])
+    if isinstance(first, dict):
+        return names or list(first), source
+    if not isinstance(first, list):
+        return names, []
+    header = dataset.get('sourceHeader')
+    if not isinstance(header, (bool, int)):
+        # As ECharts decides it: a first row with a number in it is data.
+        header = all(isinstance(item, str) or item is None for item in first)
+    return names or (first if header else []), [_plain(row) for row in source[int(header):]]
+
+
 def _echart_series(
-    options: dict, index: int, categories: list | None, dataset: Any, horizontal: bool,
+    options: dict, index: int, categories: list | None, dataset: dict | None, horizontal: bool, column: int,
 ) -> Series:
     name = str(options.get('name') or f'Series {index + 1}')
     kind = str(options.get('type') or '')
     data = options.get('data')
     if data is None and dataset:
-        return _echart_dataset_series(name, kind, options, index, dataset)
+        return _echart_dataset_series(name, kind, options, column, dataset)
     data = _plain(data) or []
     x: list[Any] = []
     y: list[Any] = []
@@ -493,26 +602,19 @@ def _echart_series(
     return Series(name=name, kind=kind, x=x if known_x else None, y=y)
 
 
-def _echart_dataset_series(name: str, kind: str, options: dict, index: int, dataset: Any) -> Series:
-    """Read a series from ECharts' dataset.source: rows of arrays with a header, or rows of objects."""
+def _echart_dataset_series(name: str, kind: str, options: dict, column: int, dataset: dict) -> Series:
+    """Read a series from ECharts' dataset.source."""
+    names, rows = _dataset_rows(dataset)
     encode = options.get('encode') or {}
-    if isinstance(dataset, list) and dataset and isinstance(dataset[0], dict):
-        keys = list(dataset[0])
-        x_key = encode.get('x', keys[0])
-        y_key = encode.get('y', keys[index + 1] if index + 1 < len(keys) else keys[-1])
-        return Series(name=name if options.get('name') else str(y_key), kind=kind, x=[row.get(x_key) for row in dataset],
-                      y=[row.get(y_key) for row in dataset])
-    if isinstance(dataset, list) and dataset and isinstance(dataset[0], (list, tuple)):
-        header, *rows = dataset
-        x_index = encode.get('x', 0)
-        y_index = encode.get('y', index + 1)
-        x_index = header.index(x_index) if isinstance(x_index, str) and x_index in header else x_index
-        y_index = header.index(y_index) if isinstance(y_index, str) and y_index in header else y_index
-        if not isinstance(x_index, int) or not isinstance(y_index, int) or y_index >= len(header):
-            return Series(name=name, kind=kind, y=[])
-        return Series(name=name if options.get('name') else str(header[y_index]), kind=kind,
-                      x=[row[x_index] for row in rows], y=[row[y_index] for row in rows])
-    return Series(name=name, kind=kind, y=[])
+    x_key, y_key = _one(encode.get('x', 0)), _one(encode.get('y', column))
+    if rows and isinstance(rows[0], dict) and isinstance(y_key, int):
+        y_key = min(y_key, len(names) - 1)
+    y_name = names[y_key] if isinstance(y_key, int) and 0 <= y_key < len(names) else y_key
+    known = y_name in (rows[0] if rows and isinstance(rows[0], dict) else names)
+    if not rows or not (known or (isinstance(y_key, int) and isinstance(rows[0], list) and y_key < len(rows[0]))):
+        return Series(name=name, kind=kind, y=[])
+    return Series(name=str(y_name) if known and not options.get('name') else name, kind=kind,
+                  x=[_cell(row, x_key, names) for row in rows], y=[_cell(row, y_key, names) for row in rows])
 
 
 def plotly(element: Element, walker: Any) -> ElementSnapshot | None:
@@ -521,7 +623,8 @@ def plotly(element: Element, walker: Any) -> ElementSnapshot | None:
     layout = figure.get('layout') or {}
     title = layout.get('title')
     title = title.get('text') if isinstance(title, dict) else title
-    series = [_plotly_trace(trace, index) for index, trace in enumerate(figure.get('data') or [])]
+    traces = [_plotly_trace(trace, index) for index, trace in enumerate(figure.get('data') or [])]
+    series = [item for trace in traces for item in trace]
     state: dict[str, Any] = {}
     for axis, name in (('xaxis', 'x_axis'), ('yaxis', 'y_axis')):
         axis_title = (layout.get(axis) or {}).get('title')
@@ -529,12 +632,31 @@ def plotly(element: Element, walker: Any) -> ElementSnapshot | None:
         if axis_title:
             state[name] = axis_title
     snapshot = _snapshot(element, walker, 'chart', label=str(title or nearby_label(element)), series=series, state=state)
-    walker.probe_plotly(element, snapshot)
+    walker.probe_plotly(element, snapshot, traces)
     return snapshot
 
 
-def _plotly_trace(trace: dict, index: int) -> Series:
+_PLOTLY_PARTS = MappingProxyType({
+    'candlestick': {'open': 'open', 'close': 'close', 'low': 'low', 'high': 'high'},
+    'ohlc': {'open': 'open', 'close': 'close', 'low': 'low', 'high': 'high'},
+    'box': {'lower fence': 'lowerfence', 'Q1': 'q1', 'median': 'median', 'Q3': 'q3', 'upper fence': 'upperfence'},
+})
+"""Traces that hold several values per point, each in its own attribute."""
+
+
+def _plotly_trace(trace: dict, index: int) -> list[Series]:
+    """The series of one trace: usually one, and one for each value of a candlestick or a precomputed box."""
     kind = str(trace.get('type') or 'scatter')
+    name = str(trace.get('name') or f'Trace {index + 1}')
+    hidden = trace.get('visible') in (False, 'legendonly')
+    parts = {label: list(values) for label, attribute in _PLOTLY_PARTS.get(kind, {}).items()
+             if (values := _plain(trace.get(attribute))) is not None}
+    if parts:
+        x = _plain(trace.get('y' if trace.get('orientation') == 'h' else 'x'))
+        series = _parts(name, kind, x if isinstance(x, list) else None, parts)
+        for item in series:
+            item.hidden = hidden
+        return series
     if 'values' in trace:
         x, y = _plain(trace.get('labels')), _plain(trace.get('values'))
     elif 'z' in trace:
@@ -543,13 +665,13 @@ def _plotly_trace(trace: dict, index: int) -> Series:
         x, y = _plain(trace.get('x')), _plain(trace.get('y'))
         if y is None:
             x, y = None, x
-    return Series(
-        name=str(trace.get('name') or f'Trace {index + 1}'),
+    return [Series(
+        name=name,
         kind=kind,
         x=list(x) if x is not None else None,
         y=list(y) if y is not None else [],
-        hidden=trace.get('visible') in (False, 'legendonly'),
-    )
+        hidden=hidden,
+    )]
 
 
 def _flatten(value: Any) -> list[Any]:

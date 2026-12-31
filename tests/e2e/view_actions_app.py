@@ -16,6 +16,11 @@ REGIONS = ['EMEA', 'Americas', 'APAC']
 DAYS = ['Mon 21 Dec', 'Tue 22 Dec', 'Wed 23 Dec', 'Thu 24 Dec', 'Fri 25 Dec', 'Sat 26 Dec', 'Sun 27 Dec']
 
 
+DATES = [f'2026-12-{day}' for day in range(21, 28)]
+CANDLES = [[100 + i, 105 + i, 98 + i, 107 + i] for i in range(7)]
+"""ECharts' order: open, close, low, high."""
+
+
 async def scripted(messages, page):
     name, _, raw = messages[-1].content.split('The user asks: ')[-1].partition(' ')
     arguments = json.loads(raw or '{}')
@@ -63,6 +68,15 @@ def page() -> None:
             }).classes('w-96 h-64')
             ui.plotly(go.Figure([go.Scatter(name='Visits', x=[f'2026-12-{day:02d}' for day in range(1, 31)],
                                             y=list(range(30)))])).classes('w-96 h-64')
+            ui.echart({
+                'title': {'text': 'Prices'}, 'legend': {}, 'xAxis': {'type': 'category', 'data': DAYS},
+                'yAxis': {'scale': True},
+                'series': [{'name': 'ACME', 'type': 'candlestick', 'data': CANDLES}],
+            }).classes('w-96 h-64')
+            ui.plotly(go.Figure([
+                go.Candlestick(name='Fund', x=DATES, open=[row[0] for row in CANDLES], close=[row[1] for row in CANDLES],
+                               low=[row[2] for row in CANDLES], high=[row[3] for row in CANDLES]),
+                go.Scatter(name='Average', x=DATES, y=list(range(7)))])).classes('w-96 h-64')
             ui.label('Depots')
             depots = ui.leaflet(center=(40.4, -3.7), zoom=5).classes('w-96 h-64')
         with ui.tab_panel(orders_tab):

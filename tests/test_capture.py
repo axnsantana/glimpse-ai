@@ -454,6 +454,115 @@ async def test_echart_pie_dataset_horizontal_and_preset_legend(user: User):
     assert [s.hidden for s in legend] == [False, True]
 
 
+DAYS = ['2026-12-28', '2026-12-29', '2026-12-30']
+CANDLES = [[100, 105, 98, 107], [105, 102, 101, 106], [102, 110, 100, 111]]
+READ_CANDLES = [('ACME open', DAYS, [100, 105, 102]), ('ACME close', DAYS, [105, 102, 110]),
+                ('ACME low', DAYS, [98, 101, 100]), ('ACME high', DAYS, [107, 106, 111])]
+DATED = [[day, *row] for day, row in zip(DAYS, CANDLES, strict=True)]
+HEADER = ['day', 'open', 'close', 'low', 'high']
+
+
+@pytest.mark.parametrize('axis, options, series', [
+    ({'type': 'category', 'data': DAYS}, {}, {'data': CANDLES}),
+    ({'data': DAYS}, {}, {'data': [{'value': row, 'name': 'tip'} for row in CANDLES]}),
+    ({'type': 'time'}, {}, {'data': DATED}),
+    ({'type': 'category', 'data': DAYS}, {},
+     {'data': [[index, *row] for index, row in enumerate(CANDLES)], 'encode': {'x': 0, 'y': [1, 2, 3, 4]}}),
+    ({'type': 'category'}, {'dataset': {'source': DATED}}, {'encode': {'x': 0, 'y': [1, 2, 3, 4]}}),
+    ({'type': 'category'}, {'dataset': {'source': [HEADER, *DATED]}}, {}),
+    ({'type': 'category'}, {'dataset': {'source': [HEADER, *DATED]}}, {'encode': {'x': 'day', 'y': HEADER[1:]}}),
+    ({'type': 'category'}, {'dataset': [{'id': 'other', 'source': [['x'], [1]]}, {
+        'id': 'prices', 'source': [dict(zip(HEADER, row, strict=True)) for row in DATED]}]},
+     {'datasetId': 'prices', 'encode': {'x': 'day', 'y': HEADER[1:]}}),
+])
+async def test_echart_candlestick_shapes(user: User, axis, options, series):
+    @ui.page('/')
+    def page():
+        ui.echart({'xAxis': axis, 'yAxis': {}, **options, 'series': [{'type': 'candlestick', 'name': 'ACME', **series}]})
+        attach()
+
+    chart = next(element for element in (await capture(user)).elements if element.kind == 'chart')
+    assert [(s.name, s.x, s.y) for s in chart.series] == READ_CANDLES
+    assert {s.chart_name for s in chart.series} == {'ACME'}
+
+
+async def test_echart_boxplots_gaps_and_a_line_beside_candles(user: User):
+    @ui.page('/')
+    def page():
+        ui.echart({'title': {'text': 'Boxes'}, 'xAxis': {'type': 'value'}, 'yAxis': {'type': 'category', 'data': ['a', 'b']},
+                   'series': [{'type': 'boxplot', 'name': 'Delay', 'data': [[1, 2, 3, 4, 5], '-']}]})
+        # The browser computes these boxes, so the raw samples must not be read as boxes.
+        ui.echart({'title': {'text': 'Computed'}, 'xAxis': {'type': 'category'}, 'yAxis': {},
+                   'dataset': [{'source': [[850, 740, 900], [960, 940, 880]]}, {'transform': {'type': 'boxplot'}}],
+                   'series': [{'type': 'boxplot', 'name': 'Speed', 'datasetIndex': 1}]})
+        ui.echart({'title': {'text': 'Both'}, 'legend': {'selected': {'ACME': False}}, 'xAxis': {'type': 'category'},
+                   'yAxis': {}, 'dataset': {'source': [[*row, 7] for row in DATED]},
+                   'series': [{'type': 'candlestick', 'name': 'ACME'}, {'type': 'bar', 'name': 'Volume'}]})
+        attach()
+
+    page_context = await capture(user)
+    boxes = element_by_label(page_context, 'Boxes').series
+    assert [(s.name, s.x, s.y) for s in boxes] == [
+        (f'Delay {part}', ['a', 'b'], [value, None])
+        for part, value in (('min', 1), ('Q1', 2), ('median', 3), ('Q3', 4), ('max', 5))]
+    assert [(s.name, s.y) for s in element_by_label(page_context, 'Computed').series] == [('Speed', [])]
+    both = element_by_label(page_context, 'Both').series
+    assert [(s.name, s.x, s.y) for s in both] == [*READ_CANDLES, ('Volume', DAYS, [7, 7, 7])]
+    assert [s.hidden for s in both] == [True] * 4 + [False]
+
+
+async def test_plotly_candlestick_ohlc_and_box(user: User):
+    import pandas as pd
+
+    prices = dict(zip(('open', 'close', 'low', 'high'), zip(*CANDLES, strict=True), strict=True))
+
+    @ui.page('/')
+    def page():
+        frame = pd.DataFrame(prices, index=pd.to_datetime(DAYS))
+        ui.plotly(go.Figure(go.Candlestick(name='ACME', x=frame.index, open=frame.open, high=frame.high, low=frame.low,
+                                           close=frame.close), layout={'title': {'text': 'Candles'}}))
+        ui.plotly({'data': [{'type': 'ohlc', 'name': 'ACME', 'x': DAYS, **prices, 'visible': 'legendonly'}],
+                   'layout': {'title': 'Bars'}})
+        ui.plotly({'data': [{'type': 'box', 'name': 'Delay', 'x': ['a'], 'q1': [2], 'median': [3], 'q3': [4]},
+                            {'type': 'box', 'name': 'Samples', 'y': [1, 2, 3]}], 'layout': {'title': 'Boxes'}})
+        attach()
+
+    page_context = await capture(user)
+    candles = element_by_label(page_context, 'Candles').series
+    assert [(s.name, s.y) for s in candles] == [(name, y) for name, _, y in READ_CANDLES]
+    assert all([str(x)[:10] for x in s.x] == DAYS for s in candles), candles[0].x
+    bars = element_by_label(page_context, 'Bars').series
+    assert [(s.name, s.x, s.y) for s in bars] == READ_CANDLES and all(s.hidden for s in bars)
+    boxes = element_by_label(page_context, 'Boxes').series
+    assert [(s.name, s.x, s.y) for s in boxes] == [
+        ('Delay Q1', ['a'], [2]), ('Delay median', ['a'], [3]), ('Delay Q3', ['a'], [4]), ('Samples', None, [1, 2, 3])]
+
+
+def test_browser_state_covers_every_part_of_a_candlestick():
+    from glimpse.adapters.nicegui.probe import apply_echart_state, apply_plotly_state
+
+    def chart():
+        parts = [glimpse.Series(name=name, x=list(x), y=list(y), part_of='ACME') for name, x, y in READ_CANDLES]
+        line = glimpse.Series(name='Volume', x=DAYS, y=[7, 8, 9])
+        return glimpse.ElementSnapshot(id='chart-1', kind='chart', series=[*parts, line]), [parts, [line]]
+
+    snapshot, _ = chart()
+    apply_echart_state(snapshot, {'legend': {'Volume': False}, 'zoom': {
+        'start': 50, 'end': 100, 'startValue': 1, 'endValue': 2}}, 'category', [])
+    assert [s.hidden for s in snapshot.series] == [False] * 4 + [True]
+    assert all(s.x == DAYS[1:] and s.total_points == 3 for s in snapshot.series)
+    snapshot, _ = chart()
+    apply_echart_state(snapshot, {'legend': {'ACME': False}}, 'category', [])
+    assert [s.hidden for s in snapshot.series] == [True] * 4 + [False]
+    assert 'Hidden by the user: ACME\n' in glimpse.text_serializer(glimpse.PageContext('/', '', [snapshot]), glimpse.Detail())
+
+    snapshot, traces = chart()
+    apply_plotly_state(snapshot, {'visible': [True, 'legendonly'], 'range': ['2026-12-28 12:00', '2026-12-29 12:00']}, [],
+                       traces)
+    assert [s.hidden for s in snapshot.series] == [False] * 4 + [True]
+    assert all(s.x == DAYS[1:2] for s in snapshot.series)
+
+
 async def test_plotly_figure_dict_numpy_and_binary_encoding(user: User):
     import numpy as np
 

@@ -183,7 +183,9 @@ def page_tools(page: PageContext) -> list[Tool]:
             raise ToolInputError(f'{element.id} is not a chart.')
         visible = [series for series in element.series if not series.hidden]
         if 'series' in arguments:
-            visible = [series for series in visible if series.name.lower() == arguments['series'].lower()]
+            wanted = arguments['series'].lower()
+            visible = ([series for series in visible if series.name.lower() == wanted]
+                       or [series for series in visible if series.chart_name.lower() == wanted])
             if not visible:
                 raise ToolInputError(f'No visible series named {arguments["series"]}.')
         start = max(arguments.get('start', 0), 0)

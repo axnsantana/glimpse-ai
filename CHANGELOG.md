@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: candlestick charts were read with wrong values and no dates.** The assistant took the opening price for the date and the high for the value, and with Plotly it got no price at all. A candlestick named "ACME" is now read as four series, "ACME open", "ACME close", "ACME low" and "ACME high", each with its dates. This covers `candlestick` in `ui.echart`, and `candlestick` and `ohlc` in `ui.plotly`. The four series take more of the token budget than one.
+- **Fixed: boxplots were read the same wrong way.** They are now read as five series: min, Q1, median, Q3 and max. In `ui.plotly`, this applies to boxes given by their quartiles.
+- **Fixed: ECharts datasets without a header row lost their first row,** and a series that names its dataset with `datasetIndex` or `datasetId` was read from the first one.
+
 ## 0.9.0 (2026-12-27)
 
 - **The assistant can set the page's controls.** With `view_actions=True`, a new `set_control` action sets dropdowns, radio buttons, toggles, switches, checkboxes, sliders, ranges, number and date fields, with Undo. It asks the user first, because your `on_change` runs. `glimpse.describe(element, control="allow")` lets it set a control at once, and `control=False` keeps it off. If you already use `view_actions=True`, check for controls that grant a permission. See [docs/actions.md](docs/actions.md#page-controls).

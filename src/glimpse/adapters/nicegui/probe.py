@@ -92,7 +92,7 @@ async def apply_browser_state(client: Client, walker: Any, config: GlimpseConfig
         return
     script = build_script([element.id for element, _ in walker.grids],
                           [element.id for element, _, _ in walker.echarts],
-                          [element.id for element, _ in walker.plotlies])
+                          [element.id for element, _, _ in walker.plotlies])
     try:
         result = await client.run_javascript(script, timeout=config.probe_timeout)
     except Exception as error:  # A timeout, or a client that has gone away.
@@ -106,8 +106,8 @@ async def apply_browser_state(client: Client, walker: Any, config: GlimpseConfig
         apply_grid_state(snapshot, _entry(result, 'grids', element.id), walker.notes)
     for element, snapshot, axis_type in walker.echarts:
         apply_echart_state(snapshot, _entry(result, 'echarts', element.id), axis_type, walker.notes)
-    for element, snapshot in walker.plotlies:
-        apply_plotly_state(snapshot, _entry(result, 'plotlies', element.id), walker.notes)
+    for element, snapshot, traces in walker.plotlies:
+        apply_plotly_state(snapshot, _entry(result, 'plotlies', element.id), walker.notes, traces)
 
 
 def _entry(result: dict, group: str, element_id: int) -> dict:
@@ -182,7 +182,7 @@ def apply_echart_state(snapshot: ElementSnapshot, state: dict, axis_type: str, n
     legend = state.get('legend')
     if isinstance(legend, dict):
         for series in snapshot.series:
-            if legend.get(series.name) is False:
+            if legend.get(series.chart_name) is False:
                 series.hidden = True
     zoom = state.get('zoom')
     if not isinstance(zoom, dict):
@@ -232,7 +232,7 @@ def _all_numbers(values: list[Any]) -> bool:
     return all(_is_number(value) for value in values)
 
 
-def apply_plotly_state(snapshot: ElementSnapshot, state: dict, notes: list[str]) -> None:
+def apply_plotly_state(snapshot: ElementSnapshot, state: dict, notes: list[str], traces: list[list[Series]]) -> None:
     if snapshot.series is None or _shows_server_data(snapshot, state):
         return
     if _failed(state):
@@ -240,9 +240,11 @@ def apply_plotly_state(snapshot: ElementSnapshot, state: dict, notes: list[str])
         return
     visible = state.get('visible')
     if isinstance(visible, list):
-        for series, flag in zip(snapshot.series, visible, strict=False):
+        # The browser reports one flag per trace, and a candlestick trace is read as several series.
+        for trace, flag in zip(traces, visible, strict=False):
             if flag in (False, 'legendonly'):
-                series.hidden = True
+                for series in trace:
+                    series.hidden = True
     window = state.get('range')
     if not (isinstance(window, list) and len(window) == 2):
         return

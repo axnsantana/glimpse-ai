@@ -104,7 +104,7 @@ async def test_probe_replies_are_validated(user: User):
     chart = glimpse.ElementSnapshot(id='c', kind='chart', series=[glimpse.Series(name='S', y=[1, 2, 3])])
     apply_echart_state(chart, {'zoom': {'start': 'x', 'end': None}, 'legend': 'bad'}, 'category', notes)
     assert chart.series[0].y == [1, 2, 3]
-    apply_plotly_state(chart, {'range': 'bad', 'visible': 'bad'}, notes)
+    apply_plotly_state(chart, {'range': 'bad', 'visible': 'bad'}, notes, [chart.series])
     assert chart.series[0].y == [1, 2, 3]
 
 
@@ -124,13 +124,13 @@ def test_an_element_on_a_tab_the_user_has_not_opened_keeps_its_server_data_quiet
     off_screen = table('inactive tab')
     apply_grid_state(off_screen, {'unmounted': True}, notes)
     apply_echart_state(chart('inactive tab'), {'unmounted': True}, 'category', notes)
-    apply_plotly_state(chart('inactive tab'), {'unmounted': True}, notes)
+    apply_plotly_state(chart('inactive tab'), {'unmounted': True}, notes, [])
     assert len(off_screen.table.rows) == 2 and notes == []
 
     # On screen, a missing element means the probe failed, and the model must be told.
     for apply in (lambda: apply_grid_state(table(), {'unmounted': True}, notes),
                   lambda: apply_echart_state(chart(), {'unmounted': True}, 'category', notes),
-                  lambda: apply_plotly_state(chart(), {'unmounted': True}, notes)):
+                  lambda: apply_plotly_state(chart(), {'unmounted': True}, notes, [])):
         before = len(notes)
         apply()
         assert len(notes) == before + 1 and 'did not report' in notes[-1]
