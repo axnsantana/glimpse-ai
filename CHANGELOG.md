@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: a question could vanish from the panel** ([#70](https://github.com/axnsantana/glimpse-ai/issues/70)). The text box was emptied before the server had the question. It now keeps the question until the server confirms it.
+  - After a lost connection, NiceGUI can reload the page. The panel now opens with the question back in the text box, and the user decides whether to send it.
+  - A question asked right after "New chat", or after opening a saved conversation, was dropped while the previous answer was still stopping, which can take seconds with some engines. It is now answered at once.
+  - If the server does not confirm a question within 1.5 seconds, the panel says that it is waiting for the connection. After 10 seconds it says that the question did not arrive. Sending it again never asks it twice.
+- **Fixed: "New chat" while an approval card was open brought the old question back** and left the panel on "Stop".
+- New labels for these messages: `send_waiting`, `send_failed`, `send_restored` and `send_busy`. If you translate the panel with `labels=`, add them. See [docs/labels.md](docs/labels.md).
+
 ## 0.9.1 (2026-12-31)
 
 - **Fixed: candlestick charts were read with wrong values and no dates.** The assistant took the opening price for the date and the high for the value, and with Plotly it got no price at all. A candlestick named "ACME" is now read as four series, "ACME open", "ACME close", "ACME low" and "ACME high", each with its dates. This covers `candlestick` in `ui.echart`, and `candlestick` and `ohlc` in `ui.plotly`. The four series take more of the token budget than one.

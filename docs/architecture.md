@@ -92,6 +92,7 @@ sequenceDiagram
 
   User->>Panel: Types a question
   Panel->>Session: glimpse_send event
+  Session-->>Panel: received, so the text box can be emptied
   Session->>Capture: Read this page now
   Capture->>Panel: Which filters, sort and zoom are applied?
   Panel-->>Capture: Row indices and state, not data

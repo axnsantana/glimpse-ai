@@ -69,7 +69,9 @@ The page state goes only in the latest message. Earlier messages keep only the q
 
 ## Conversation lifetime
 
-A conversation lives on the NiceGUI client, which means one page load in one tab. A reload or a navigation to another page starts a new conversation. Nothing is written to disk. Closing the tab cancels any answer in progress.
+A conversation lives on the NiceGUI client, which means one page load in one tab. A reload or a navigation to another page starts a new conversation. Nothing is written to disk on the server. Closing the tab cancels any answer in progress.
+
+The browser keeps a question in the tab's `sessionStorage` from the moment it is sent until the server confirms it, usually a few milliseconds. If the connection is lost and the page reloads in between, the question is back in the text box, and the user decides whether to send it.
 
 ## Swapping the serializer
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
@@ -115,7 +116,9 @@ class GlimpsePanel(Element, component='panel.js'):
         """Whether an answer to a question in this panel is running."""
         if keep_history and chat:
             background_tasks.create(self._restore(), name='glimpse restore conversation')
-        self.on('glimpse_send', lambda event: self.ask(str(event.args.get('text', ''))))
+        self._received: deque[str] = deque(maxlen=20)
+        """Ids of the latest questions from the browser, which can send one twice after a lost connection."""
+        self.on('glimpse_send', self._question_sent)
         self.on('glimpse_cancel', lambda _: self.session.cancel())
         self.on('glimpse_clear', lambda _: self._clear())
         self.on('glimpse_inspect', lambda event: self._inspect(event.args.get('id')))
@@ -255,6 +258,16 @@ class GlimpsePanel(Element, component='panel.js'):
         if not self.props['config']['chat']:
             return None
         return self.session.ask(question, about=None if about is None else lambda page: _entries_of(about, page))
+
+    def _question_sent(self, event: Any) -> None:
+        """Take a question from the browser, and tell it so. Until then the browser keeps the question (#70)."""
+        question_id = str(event.args.get('id') or '')
+        accepted = bool(question_id) and question_id in self._received
+        if not accepted and not self.session.running:
+            accepted = True
+            self._received.append(question_id)
+            self.ask(str(event.args.get('text', '')))
+        self.run_method('received', question_id, accepted)
 
     def show(self) -> None:
         """Open the panel."""

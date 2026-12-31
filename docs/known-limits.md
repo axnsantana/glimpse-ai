@@ -13,7 +13,7 @@ This is version 0.9, and these are the limits we know of.
 
 **The features new since 0.8.2** were tried in Chrome on 2026-12-27 with Claude Opus 5.5 and with DeepSeek V4.1 Flash on Neuralwatt, through ADK's `LiteLlm`: page controls with approval and Undo, `ui.table` search and sort, saved conversations in a local folder, the scratch pad, "Ask about this" buttons, `labels=` and ratings with telemetry. They worked with both, in one run of each, and the numbers on the scratch pad were right. Two mistakes in answers came up and are fixed: an old filter described as still on, and a copied internal note.
 
-- **A question can vanish.** If the browser is offline for longer than NiceGUI's `reconnect_timeout`, a question sent meanwhile is lost when the page reloads. It was also lost once without a known cause ([#70](https://github.com/axnsantana/glimpse-ai/issues/70)).
+- **A lost connection reloads the page.** If the browser is offline for longer than NiceGUI's `reconnect_timeout`, NiceGUI reloads the page. A question that had not reached the server returns to the text box for the user to send, but the conversation is gone unless `keep_history=` is on, and so is an answer in progress. Before 0.9.2 the question was lost too. A question also vanished in three simultaneous test runs on a busy computer, and that case was never reproduced, so its cause is not certain ([#70](https://github.com/axnsantana/glimpse-ai/issues/70)).
 
 **Not tested with a real provider:**
 

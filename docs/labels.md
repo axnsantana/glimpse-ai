@@ -47,6 +47,10 @@ Buttons, hints and headings.
 | `question` | Your question |
 | `send` | Send |
 | `stop` | Stop |
+| `send_waiting` | This question is waiting for the connection to the server. |
+| `send_failed` | This question did not reach the server. Send it again to retry. |
+| `send_restored` | This question was not sent before the page reloaded. Send it when you are ready. |
+| `send_busy` | The assistant is still working on another question. Send this one when it is done. |
 | `follow_ups` | Suggested follow-up questions |
 | `sources` | Sources: |
 | `show_source` | Show {source} on the page |
