@@ -19,7 +19,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from types import MappingProxyType
 from typing import Any
 
@@ -30,7 +31,11 @@ from ...actions import BUILTIN_VIEW_ACTIONS, Action, ActionError, Undoable
 from ...page import ElementSnapshot, PageContext
 from . import _compat
 
-MOUNT_TIMEOUT = 2.0
+MOUNT_TIMEOUT = 10.0
+"""How long an element may take to load after its section opens."""
+CALL_TIMEOUT = 5.0
+"""How long the browser may take to answer one call. A page that is still drawing its charts can be busy for a second or
+more, which is longer than NiceGUI's own default of 1 second."""
 MIN_MAP_ZOOM, MAX_MAP_ZOOM = 0, 22
 MAX_CHOICES = 50
 """The most elements one built-in offers, so its schema stays small."""
@@ -79,6 +84,19 @@ const pick = (labels, wanted, what) => {
 };
 '''
 
+_ZOOM_STATE = r'''
+const element = getElement(%(id)d);
+if (!element) return null;
+if (element.chart) {
+  const zoom = (element.chart.getOption().dataZoom || [])[0];
+  return {kind: 'echart', previous: zoom ? [zoom.start, zoom.end] : null, added: !zoom};
+}
+const plot = element.$el;
+if (!plot || !plot._fullLayout || !plot._fullLayout.xaxis) return null;
+const layout = plot.layout.xaxis || {};
+return {kind: 'plotly', previous: {range: layout.range ? layout.range.slice() : null, autorange: layout.autorange}};
+'''
+
 _ZOOM_CHART = _LABEL_MATCH + r'''
 const element = getElement(%(id)d);
 const args = %(args)s;
@@ -107,21 +125,17 @@ if (chart) {
   } else {
     Object.assign(action, {start: args.start, end: args.end});
   }
-  const zoom = (option.dataZoom || [])[0];
-  const previous = zoom ? [zoom.start, zoom.end] : null;
-  if (!zoom) {
+  if (!(option.dataZoom || [])[0]) {
     chart.setOption({dataZoom: [{type: 'inside', id: 'glimpse-zoom', xAxisIndex: 0, filterMode: 'none',
                                  zoomOnMouseWheel: false, moveOnMouseMove: false, moveOnMouseWheel: false,
                                  preventDefaultMouseMove: false}]});
   }
   chart.dispatchAction(action);
-  return {kind: 'echart', previous: previous, added: !zoom, shown: shown};
+  return {shown: shown};
 }
 const plot = element.$el;
 if (!plot || !plot._fullLayout || !plot._fullLayout.xaxis) return {error: 'The chart did not answer in the browser.'};
 const full = plot._fullLayout.xaxis;
-const layout = plot.layout.xaxis || {};
-const previous = {range: layout.range ? layout.range.slice() : null, autorange: layout.autorange};
 let range, shown;
 if (full.type === 'category' || full.type === 'multicategory') {
   const labels = (full._categories || []).map(String);
@@ -153,7 +167,7 @@ if (full.type === 'category' || full.type === 'multicategory') {
   shown = range.map(String);
 }
 Plotly.relayout(plot, {'xaxis.range': range});
-return {kind: 'plotly', previous: previous, shown: shown};
+return {shown: shown};
 '''
 
 _UNZOOM_CHART = r'''
@@ -240,30 +254,60 @@ def view_action(name: str, description: str, label: str, parameters: dict[str, A
                               'required': [key for key in parameters if key not in optional]})
 
 
-async def _mounted(client: Client, snapshot: ElementSnapshot) -> tuple[Element, Callable[[], None] | None]:
-    """The live element, mounted in the browser. Opens its section first if it has to, and returns how to close it."""
+@asynccontextmanager
+async def _mounted(client: Client, snapshot: ElementSnapshot) -> AsyncIterator[tuple[Element, Callable[[], None] | None]]:
+    """The live element, mounted in the browser. Opens its section first if it has to, and gives how to close it.
+
+    If the action fails, the section is closed again, as a failed action has no Undo. Once an action has asked the
+    browser for a change it must not fail on a timeout: see _in_time.
+    """
     element = element_of(client, snapshot)
     if element is None or element.is_deleted:
         raise ActionError(f'{snapshot.id} is not on the page any more.')
-    undo_section = None
-    if not await _is_mounted(client, element):
-        if snapshot.reveal is None:
-            raise ActionError(f'{snapshot.id} is not showing in the browser, and cannot be opened.')
-        undo_section = _open(snapshot)
-        deadline = asyncio.get_running_loop().time() + MOUNT_TIMEOUT
-        while not await _is_mounted(client, element):
-            if asyncio.get_running_loop().time() > deadline:
-                undo_section()
-                raise ActionError(f'{snapshot.id} did not load in the browser in time.')
-            await asyncio.sleep(0.05)
-    return element, undo_section
-
-
-async def _is_mounted(client: Client, element: Element) -> bool:
+    close = None
     try:
-        return bool(await client.run_javascript(f'return !!getElement({int(element.id)})', timeout=1.0))
+        if not await _is_mounted(client, element, CALL_TIMEOUT):
+            if snapshot.reveal is None:
+                raise ActionError(f'{snapshot.id} is not showing in the browser, and cannot be opened.')
+            close = _open(snapshot)
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + MOUNT_TIMEOUT
+            while not await _is_mounted(client, element, max(deadline - loop.time(), 0.1)):
+                if loop.time() > deadline:
+                    raise ActionError(f'{snapshot.id} did not load in the browser in time.')
+                await asyncio.sleep(0.05)
+        yield element, close
+    except Exception as error:
+        if close is not None:
+            close()
+        if isinstance(error, TimeoutError):
+            raise ActionError('The browser did not answer in time, so nothing was changed.') from error
+        raise
+
+
+async def _is_mounted(client: Client, element: Element, seconds: float) -> bool:
+    try:
+        return bool(await client.run_javascript(f'return !!getElement({int(element.id)})', timeout=seconds))
     except Exception:
         return False
+
+
+async def _in_time(change: Awaitable[Any]) -> bool:
+    """Wait for a change in the browser, and return whether it answered.
+
+    A browser that is busy still makes the change when it gets to it. So an action that ran out of time cannot say that
+    it failed: it says that it does not know, and still offers Undo.
+    """
+    try:
+        await change
+    except TimeoutError:
+        return False
+    return True
+
+
+def _unconfirmed(what: str) -> str:
+    return (f'{what}: the browser is busy and did not confirm this in time. It may be done already or in a moment. '
+            'Tell the user that you could not confirm it, and that they can undo it.')
 
 
 def _open(snapshot: ElementSnapshot) -> Callable[[], None]:
@@ -337,30 +381,31 @@ def _filter_table(client: Client, grids: dict[str, ElementSnapshot]) -> Action:
     async def filter_table(element_id: str, column: str, op: str, value: Any) -> Undoable:
         snapshot = grids[element_id]
         field = _column(snapshot, column)
-        element, close = await _mounted(client, snapshot)
-        definition = _definition(element, field)
-        kind = definition.get('filter')
-        if not kind:
-            raise ActionError(f'The {snapshot.table.label(field)} column of {element_id} cannot be filtered.')
-        numeric = kind == 'agNumberColumnFilter'
-        types = _NUMBER_TYPES if numeric else _TEXT_TYPES
-        if op not in types:
-            allowed = ', '.join(types)
-            raise ActionError(f'The {snapshot.table.label(field)} column has a {"number" if numeric else "text"} filter, '
-                              f'which supports: {allowed}.')
-        if numeric:
-            try:
-                value = float(value)
-            except (TypeError, ValueError):
-                raise ActionError(f'The {snapshot.table.label(field)} column needs a number.') from None
-        entry = {'filterType': 'number' if numeric else 'text', 'type': types[op],
-                 'filter': value if numeric else str(value)}
-        previous = await element.run_grid_method('getFilterModel') or {}
-        await element.run_grid_method('setFilterModel', {**previous, field: entry})
-        shown = await element.run_grid_method('getDisplayedRowCount')
-        restore = _restore_filter(element, previous)
-        text = f'{snapshot.label or element_id}: {snapshot.table.label(field)} {op.replace("_", " ")} {value}'
-        return Undoable(f'Filtered {text}. {shown} rows are shown now.', undo_all(restore, close))
+        async with _mounted(client, snapshot) as (element, close):
+            definition = _definition(element, field)
+            kind = definition.get('filter')
+            if not kind:
+                raise ActionError(f'The {snapshot.table.label(field)} column of {element_id} cannot be filtered.')
+            numeric = kind == 'agNumberColumnFilter'
+            types = _NUMBER_TYPES if numeric else _TEXT_TYPES
+            if op not in types:
+                allowed = ', '.join(types)
+                raise ActionError(f'The {snapshot.table.label(field)} column has a {"number" if numeric else "text"} filter, '
+                                  f'which supports: {allowed}.')
+            if numeric:
+                try:
+                    value = float(value)
+                except (TypeError, ValueError):
+                    raise ActionError(f'The {snapshot.table.label(field)} column needs a number.') from None
+            entry = {'filterType': 'number' if numeric else 'text', 'type': types[op],
+                     'filter': value if numeric else str(value)}
+            previous = await element.run_grid_method('getFilterModel', timeout=CALL_TIMEOUT) or {}
+            text = f'{snapshot.label or element_id}: {snapshot.table.label(field)} {op.replace("_", " ")} {value}'
+            undo = undo_all(_restore_filter(element, previous), close)
+            if not await _in_time(element.run_grid_method('setFilterModel', {**previous, field: entry},
+                                                          timeout=CALL_TIMEOUT)):
+                return Undoable(_unconfirmed(f'Filter {text}'), undo)
+            return Undoable(f'Filtered {text}.{await _rows_shown(element)}', undo)
 
     return view_action('filter_table', 'Filter a grid the user sees, adding to the filters already on it. Use it only '
                    'when the user asks to filter or show part of the data.', 'Filter a table', {
@@ -373,8 +418,16 @@ def _filter_table(client: Client, grids: dict[str, ElementSnapshot]) -> Action:
 
 def _restore_filter(element: Element, previous: dict[str, Any]) -> Callable[[], Any]:
     async def restore() -> None:
-        await element.run_grid_method('setFilterModel', previous or None)
+        await element.run_grid_method('setFilterModel', previous or None, timeout=CALL_TIMEOUT)
     return restore
+
+
+async def _rows_shown(element: Element) -> str:
+    """How many rows the grid shows, to follow what was done. Nothing if the browser does not say in time."""
+    try:
+        return f' {await element.run_grid_method("getDisplayedRowCount", timeout=CALL_TIMEOUT)} rows are shown now.'
+    except TimeoutError:
+        return ''
 
 
 def _clear_filters(client: Client, grids: dict[str, ElementSnapshot]) -> Action:
@@ -382,12 +435,13 @@ def _clear_filters(client: Client, grids: dict[str, ElementSnapshot]) -> Action:
         snapshot = grids[element_id]
         if _is(client, snapshot, 'Table'):
             return _set_table_search(client, snapshot, '')
-        element, close = await _mounted(client, snapshot)
-        previous = await element.run_grid_method('getFilterModel') or {}
-        await element.run_grid_method('setFilterModel', None)
-        shown = await element.run_grid_method('getDisplayedRowCount')
-        return Undoable(f'Cleared the filters on {snapshot.label or element_id}. {shown} rows are shown now.',
-                        undo_all(_restore_filter(element, previous), close))
+        async with _mounted(client, snapshot) as (element, close):
+            previous = await element.run_grid_method('getFilterModel', timeout=CALL_TIMEOUT) or {}
+            undo = undo_all(_restore_filter(element, previous), close)
+            name = snapshot.label or element_id
+            if not await _in_time(element.run_grid_method('setFilterModel', None, timeout=CALL_TIMEOUT)):
+                return Undoable(_unconfirmed(f'Clear the filters on {name}'), undo)
+            return Undoable(f'Cleared the filters on {name}.{await _rows_shown(element)}', undo)
 
     return view_action('clear_table_filters', 'Remove every filter from a grid the user sees.', 'Clear table filters',
                    {'element_id': choice(grids, 'table')}, clear_table_filters)
@@ -399,17 +453,21 @@ def _sort_table(client: Client, grids: dict[str, ElementSnapshot]) -> Action:
         field = _column(snapshot, column)
         if _is(client, snapshot, 'Table'):
             return _sort_plain_table(client, snapshot, field, descending)
-        element, close = await _mounted(client, snapshot)
-        previous = await element.run_grid_method('getColumnState') or []
-        await element.run_grid_method('applyColumnState', {
-            'state': [{'colId': field, 'sort': 'desc' if descending else 'asc'}], 'defaultState': {'sort': None}})
+        async with _mounted(client, snapshot) as (element, close):
+            previous = await element.run_grid_method('getColumnState', timeout=CALL_TIMEOUT) or []
 
-        async def restore() -> None:
-            await element.run_grid_method('applyColumnState', {
-                'state': [{'colId': state.get('colId'), 'sort': state.get('sort'), 'sortIndex': state.get('sortIndex')}
-                          for state in previous if isinstance(state, dict)], 'defaultState': {'sort': None}})
+            async def restore() -> None:
+                await element.run_grid_method('applyColumnState', {
+                    'state': [{'colId': state.get('colId'), 'sort': state.get('sort'),
+                               'sortIndex': state.get('sortIndex')} for state in previous if isinstance(state, dict)],
+                    'defaultState': {'sort': None}}, timeout=CALL_TIMEOUT)
 
-        return Undoable(_sorted_text(snapshot, field, descending), undo_all(restore, close))
+            undo = undo_all(restore, close)
+            if not await _in_time(element.run_grid_method('applyColumnState', {
+                    'state': [{'colId': field, 'sort': 'desc' if descending else 'asc'}],
+                    'defaultState': {'sort': None}}, timeout=CALL_TIMEOUT)):
+                return Undoable(_unconfirmed(f'Sort {snapshot.label or element_id} by {snapshot.table.label(field)}'), undo)
+            return Undoable(_sorted_text(snapshot, field, descending), undo)
 
     return view_action('sort_table', 'Sort a grid the user sees by one column.', 'Sort a table', {
         'element_id': choice(grids, 'table'),
@@ -468,7 +526,7 @@ def _sort_plain_table(client: Client, snapshot: ElementSnapshot, field: str, des
 
 
 async def _chart_state(client: Client, element: Element) -> dict[str, Any]:
-    state = await client.run_javascript(_CHART_STATE % {'id': int(element.id)}, timeout=1.0)
+    state = await client.run_javascript(_CHART_STATE % {'id': int(element.id)}, timeout=CALL_TIMEOUT)
     if not isinstance(state, dict):
         raise ActionError('The chart did not answer in the browser.')
     return state
@@ -487,31 +545,36 @@ def _zoom_chart(client: Client, charts: dict[str, ElementSnapshot]) -> Action:
             end = 100 if end is None else end
             if not 0 <= start < end <= 100:
                 raise ActionError('start and end are percentages of the axis, with 0 <= start < end <= 100.')
-        element, close = await _mounted(client, snapshot)
         arguments = {'start': start, 'end': end,
                      'from': from_value if by_value else None, 'to': to_value if by_value else None}
-        result = await client.run_javascript(
-            _ZOOM_CHART % {'id': int(element.id), 'args': json.dumps(arguments, default=str)}, timeout=2.0)
-        if not isinstance(result, dict):
-            if close:
-                close()
-            raise ActionError('The chart did not answer in the browser.')
-        if result.get('error'):
-            if close:
-                close()
-            raise ActionError(str(result['error']))
-        state = {key: result.get(key) for key in ('kind', 'previous', 'added')}
+        name = snapshot.label or element_id
+        async with _mounted(client, snapshot) as (element, close):
+            # Read before the zoom, so Undo works even if the browser does not answer the zoom in time.
+            state = await client.run_javascript(_ZOOM_STATE % {'id': int(element.id)}, timeout=CALL_TIMEOUT)
+            if not isinstance(state, dict):
+                raise ActionError('The chart did not answer in the browser.')
 
-        async def restore() -> None:
-            await client.run_javascript(_UNZOOM_CHART % {'id': int(element.id), 'state': json.dumps(state)},
-                                        timeout=2.0)
+            async def restore() -> None:
+                await client.run_javascript(_UNZOOM_CHART % {'id': int(element.id), 'state': json.dumps(state)},
+                                            timeout=CALL_TIMEOUT)
 
-        shown = result.get('shown')
-        if isinstance(shown, list) and len(shown) == 2:
-            where = f'from {shown[0]} to {shown[1]}' if shown[0] != shown[1] else f'to {shown[0]}'
-        else:
-            where = f'to {start:g}% to {end:g}% of its axis'
-        return Undoable(f'Zoomed {snapshot.label or element_id} {where}.', undo_all(restore, close))
+            undo = undo_all(restore, close)
+            try:
+                result = await client.run_javascript(
+                    _ZOOM_CHART % {'id': int(element.id), 'args': json.dumps(arguments, default=str)},
+                    timeout=CALL_TIMEOUT)
+            except TimeoutError:
+                return Undoable(_unconfirmed(f'Zoom {name}'), undo)
+            if not isinstance(result, dict):
+                raise ActionError('The chart did not answer in the browser.')
+            if result.get('error'):
+                raise ActionError(str(result['error']))
+            shown = result.get('shown')
+            if isinstance(shown, list) and len(shown) == 2:
+                where = f'from {shown[0]} to {shown[1]}' if shown[0] != shown[1] else f'to {shown[0]}'
+            else:
+                where = f'to {start:g}% to {end:g}% of its axis'
+            return Undoable(f'Zoomed {name} {where}.', undo)
 
     return view_action('zoom_chart', 'Zoom a chart the user sees to part of its horizontal axis. Give from_value and '
                    'to_value as axis labels, dates or numbers, such as "Mon 21 Dec" and "Wed 23 Dec", or start and '
@@ -533,17 +596,20 @@ def _zoom_map(client: Client, maps: dict[str, ElementSnapshot]) -> Action:
         if zoom is not None and not MIN_MAP_ZOOM <= zoom <= MAX_MAP_ZOOM:
             raise ActionError(f'zoom goes from {MIN_MAP_ZOOM} (the whole world) to {MAX_MAP_ZOOM} (a street).')
         snapshot = maps[element_id]
-        element, close = await _mounted(client, snapshot)
-        center, previous_zoom = _map_view(element)
-        target_zoom = previous_zoom if zoom is None else zoom
-        settled_zoom = await _set_map_view(element, (latitude, longitude), target_zoom)
+        async with _mounted(client, snapshot) as (element, close):
+            center, previous_zoom = _map_view(element)
 
-        async def restore() -> None:
-            await _set_map_view(element, center, previous_zoom)
+            async def restore() -> None:
+                await _set_map_view(element, center, previous_zoom)
 
-        where = f'{latitude:.4g}, {longitude:.4g}'
-        return Undoable(f'Moved {snapshot.label or element_id} to {where} at zoom {settled_zoom:g}.',
-                        undo_all(restore, close))
+            undo = undo_all(restore, close)
+            where = f'{snapshot.label or element_id} to {latitude:.4g}, {longitude:.4g}'
+            try:
+                settled_zoom = await _set_map_view(element, (latitude, longitude),
+                                                   previous_zoom if zoom is None else zoom)
+            except TimeoutError:
+                return Undoable(_unconfirmed(f'Move {where}'), undo)
+            return Undoable(f'Moved {where} at zoom {settled_zoom:g}.', undo)
 
     return view_action('zoom_map', 'Centre a map the user sees on a place and zoom it. Give the latitude and longitude '
                    'of the place, for example of a city, and a zoom from 1 (the whole world) to 18 (a street): '
@@ -572,6 +638,8 @@ async def _set_map_view(element: Element, center: tuple[float, float], zoom: flo
 
     setView is not awaited: it returns the map itself, which cannot be sent back. The map reports its new view with
     moveend, which NiceGUI keeps in element.center and element.zoom, so that is what is waited for.
+
+    :raises TimeoutError: if the browser is busy. The map may still move when it gets to it
     """
     def there() -> bool:
         try:
@@ -584,18 +652,18 @@ async def _set_map_view(element: Element, center: tuple[float, float], zoom: flo
 
     if there():
         return zoom
-    deadline = asyncio.get_running_loop().time() + MOUNT_TIMEOUT
+    deadline = asyncio.get_running_loop().time() + CALL_TIMEOUT
     element.run_map_method('setView', list(center), zoom, {'animate': False})
     # NiceGUI sends a call that is not awaited on the event loop's next turn. Without this pause, some versions, such
     # as 3.19, send getZoom first, and it answers with the old zoom.
     await asyncio.sleep(0)
     try:
-        zoom = float(await element.run_map_method('getZoom', timeout=MOUNT_TIMEOUT))
-    except (TimeoutError, TypeError, ValueError) as error:
-        raise ActionError('The map did not move in the browser in time.') from error
+        zoom = float(await element.run_map_method('getZoom', timeout=CALL_TIMEOUT))
+    except (TypeError, ValueError) as error:
+        raise ActionError('The map did not answer in the browser.') from error
     while not there():
         if asyncio.get_running_loop().time() > deadline:
-            raise ActionError('The map did not move in the browser in time.')
+            raise TimeoutError('The map did not move in the browser in time.')
         await asyncio.sleep(0.05)
     return zoom
 
@@ -609,33 +677,35 @@ def _series_visible(client: Client, charts: dict[str, ElementSnapshot]) -> Actio
         name = next((item for item in names if item.lower() == series.lower()), parts.get(series.lower()))
         if name is None:
             raise ActionError(f'{element_id} has no series named {series}. Series: {", ".join(names)}')
-        element, close = await _mounted(client, snapshot)
-        state = await _chart_state(client, element)
-        if state.get('kind') == 'echart':
-            was = state.get('legend', {}).get(name, True) is not False
+        async with _mounted(client, snapshot) as (element, close):
+            state = await _chart_state(client, element)
+            if state.get('kind') == 'echart':
+                was = state.get('legend', {}).get(name, True) is not False
 
-            def select(show: bool) -> Callable[[], Any]:
-                async def run() -> None:
+                async def show_series(show: Any) -> None:
                     # legendToggle does nothing on a legend without explicit data, so select and unselect are used.
                     # They fire legendselected and legendunselected, not the legendselectchanged of a click.
-                    await element.run_chart_method('dispatchAction', {'type': 'legendSelect' if show else 'legendUnSelect',
-                                                                      'name': name})
-                return run
+                    await element.run_chart_method(
+                        'dispatchAction', {'type': 'legendSelect' if show else 'legendUnSelect', 'name': name},
+                        timeout=CALL_TIMEOUT)
 
-            await select(visible)()
-            restore = select(was)
-        else:
-            index = next((i for i, item in enumerate(state.get('names', [])) if str(item).lower() == name.lower()), None)
-            if index is None:
-                raise ActionError(f'{element_id} has no series named {series} in the browser.')
-            was_value = state.get('visible', [])[index] if index < len(state.get('visible', [])) else True
-            await element.run_plot_method('restyle', {'visible': True if visible else 'legendonly'}, [index])
+                wanted = visible
+            else:
+                index = next((i for i, item in enumerate(state.get('names', []))
+                              if str(item).lower() == name.lower()), None)
+                if index is None:
+                    raise ActionError(f'{element_id} has no series named {series} in the browser.')
+                was = state.get('visible', [])[index] if index < len(state.get('visible', [])) else True
 
-            async def restore() -> None:
-                await element.run_plot_method('restyle', {'visible': was_value}, [index])
+                async def show_series(show: Any) -> None:
+                    await element.run_plot_method('restyle', {'visible': show}, [index], timeout=CALL_TIMEOUT)
 
-        verb = 'Showed' if visible else 'Hid'
-        return Undoable(f'{verb} {name} on {snapshot.label or element_id}.', undo_all(restore, close))
+                wanted = True if visible else 'legendonly'
+            undo = undo_all(lambda: show_series(was), close)
+            where = f'{name} on {snapshot.label or element_id}'
+            if not await _in_time(show_series(wanted)):
+                return Undoable(_unconfirmed(f'{"Show" if visible else "Hide"} {where}'), undo)
+            return Undoable(f'{"Showed" if visible else "Hid"} {where}.', undo)
 
     return view_action('set_series_visible', 'Show or hide one series of a chart the user sees.', 'Show or hide a series', {
         'element_id': choice(charts, 'chart'),

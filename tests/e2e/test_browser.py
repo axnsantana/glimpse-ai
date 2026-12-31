@@ -44,7 +44,8 @@ def browser() -> Iterator:
 
 
 @pytest.fixture
-def serve() -> Iterator:
+def serve(tmp_path) -> Iterator:
+    """Start examples on free ports. pytest shows their logs when a test fails, as the panel only says "an error"."""
     processes = []
 
     def start(path: str) -> str:
@@ -52,9 +53,12 @@ def serve() -> Iterator:
         file = next((ROOT / 'examples').glob(f'{path}*.py'), None) or ROOT / path
         # NiceGUI changes its behaviour when it sees this variable, and this server is not under test.
         environment = {key: value for key, value in os.environ.items() if key != 'PYTEST_CURRENT_TEST'}
+        log = tmp_path / f'server-{port}.log'
+        output = log.open('wb')
         process = subprocess.Popen([sys.executable, str(ROOT / 'tests/e2e/launch.py'), str(file), str(port)],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=ROOT, env=environment)
-        processes.append(process)
+                                   stdout=output, stderr=subprocess.STDOUT, cwd=ROOT, env=environment)
+        output.close()
+        processes.append((process, path, log))
         url = f'http://127.0.0.1:{port}'
         for _ in range(120):
             try:
@@ -65,9 +69,11 @@ def serve() -> Iterator:
         raise AssertionError(f'{path} did not start')
 
     yield start
-    for process in processes:
+    for process, path, log in processes:
         process.terminate()
         process.wait(5)
+        # Printed on every run, but pytest only shows what a failed test printed.
+        print(f'--- Log of {path} ---\n{log.read_text(errors="replace")}')
 
 
 @pytest.fixture
@@ -725,6 +731,37 @@ def test_view_actions_open_the_tab_filter_sort_zoom_and_undo_in_a_real_browser(p
     assert 'filter_table' in what_was_sent_actions(page)
     # Plotly complains when the window resizes while its tab is hidden, as in the test above. Nothing else may fail.
     assert [error for error in page.errors if 'Resize must be passed a displayed plot' not in error] == []
+
+
+def test_a_filter_works_in_a_slow_browser_and_says_when_it_is_not_sure(page, serve):
+    """A page that is still drawing its charts can take over a second to answer (#85)."""
+    page.goto(serve('tests/e2e/view_actions_app.py'))
+    page.locator('[data-glimpse=panel] .panel').wait_for()
+    page.evaluate("""() => {
+        const emit = window.socket.emit.bind(window.socket);
+        window.answerAfter = 1500;
+        window.socket.emit = (event, ...data) => {
+            if (event !== 'javascript_response') return emit(event, ...data);
+            setTimeout(() => emit(event, ...data), window.answerAfter);
+        };
+    }""")
+    answer = ask(page, 'filter_table {"column": "Amount", "op": "gt", "value": 120}')
+    assert '9 rows are shown now' in answer, answer
+
+    # From now on the browser makes the second filter, but says so too late.
+    page.evaluate("""() => {
+        window.answerAfter = 0;
+        const api = getElement(document.querySelector('.nicegui-aggrid')).api;
+        const setFilterModel = api.setFilterModel;
+        api.setFilterModel = (model) => { window.answerAfter = 7000; setFilterModel.call(api, model); };
+    }""")
+    answer = ask(page, 'filter_table {"column": "Region", "op": "equals", "value": "EMEA"}')
+    assert 'did not confirm this in time' in answer, answer
+    rows = "() => getElement(document.querySelector('.nicegui-aggrid')).api.getDisplayedRowCount()"
+    assert page.evaluate(rows) == 3
+    page.evaluate("() => { window.answerAfter = 0; delete window.socket.emit; }")
+    _undo_last(page)
+    page.wait_for_function(f"() => ({rows})() === 9")
 
 
 def _inspected_picture(page):
