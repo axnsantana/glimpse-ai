@@ -21,6 +21,7 @@ _INLINE = re.compile(
     r'(?P<image>!\[(?P<alt>[^\]\n]*)\]\((?P<image_url>[^)\s]*)[^)\n]*\))'
     r'|(?P<ref>\[ref:(?P<ref_id>[\w.:-]+)\])'
     r'|(?P<link>\[(?P<link_text>[^\]\n]+)\]\((?P<link_url>[^)\s]*)[^)\n]*\))'
+    r'|(?P<bare>\[(?P<bare_id>[\w.:-]+)\])'
     r'|(?P<code>`(?P<code_text>[^`\n]+)`)'
     r'|(?P<bold>\*\*(?P<bold_text>[^\n]+?)\*\*)'
     r'|(?P<italic>(?<![\w*])\*(?P<italic_text>[^*\n]+?)\*(?![\w*]))'
@@ -46,10 +47,11 @@ def render_safe(
     *,
     known_ids: Collection[str] = (),
     allowed_link_hosts: Collection[str] = (),
+    gone_ids: Collection[str] = (),
 ) -> SafeDocument:
     """Parse model output into safe blocks. Handles partial text, as it runs on every chunk."""
     document = SafeDocument()
-    context = _Context(document, set(known_ids), {host.lower() for host in allowed_link_hosts})
+    context = _Context(document, set(known_ids), {host.lower() for host in allowed_link_hosts}, set(gone_ids))
     lines = text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
     index = 0
     paragraph: list[str] = []
@@ -117,6 +119,17 @@ def render_safe(
     return document
 
 
+def hide_open_citation(text: str, ids: Collection[str]) -> str:
+    """Leave out a source code that is still being written at the end, so that it does not flash."""
+    start = text.rfind('[')
+    tail = text[start + 1:]
+    if start < 0 or not re.fullmatch(r'[\w.:-]*', tail):
+        return text
+    if 'ref:'.startswith(tail) or tail.startswith('ref:') or any(name.startswith(tail) for name in ids):
+        return text[:start]
+    return text
+
+
 def _table_cells(line: str) -> list[str]:
     return [cell.strip() for cell in line.strip().strip('|').split('|')]
 
@@ -126,6 +139,7 @@ class _Context:
     document: SafeDocument
     known_ids: set[str]
     allowed_hosts: set[str]
+    gone_ids: set[str]
 
     def inline(self, text: str) -> list[dict[str, Any]]:
         nodes: list[dict[str, Any]] = []
@@ -140,6 +154,12 @@ class _Context:
                 nodes.append({'t': 'note', 'v': f'[image removed: {alt}]' if alt else '[image removed]'})
             elif match.group('ref'):
                 self._citation(match.group('ref_id'), nodes)
+            elif match.group('bare'):
+                # Some models copy the ID as the page state writes it. Any other text in brackets stays.
+                if match.group('bare_id') in self.known_ids | self.gone_ids:
+                    self._citation(match.group('bare_id'), nodes)
+                else:
+                    nodes.append({'t': 'text', 'v': match.group('bare')})
             elif match.group('link'):
                 self._link(match.group('link_text'), match.group('link_url'), nodes)
             elif match.group('code'):
