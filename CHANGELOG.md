@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.1 (2026-12-31)
 
 - **Fixed: candlestick charts were read with wrong values and no dates.** The assistant took the opening price for the date and the high for the value, and with Plotly it got no price at all. A candlestick named "ACME" is now read as four series, "ACME open", "ACME close", "ACME low" and "ACME high", each with its dates. This covers `candlestick` in `ui.echart`, and `candlestick` and `ohlc` in `ui.plotly`. The four series take more of the token budget than one.
 - **Fixed: boxplots were read the same wrong way.** They are now read as five series: min, Q1, median, Q3 and max. In `ui.plotly`, this applies to boxes given by their quartiles.
