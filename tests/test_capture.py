@@ -680,6 +680,56 @@ def test_plotly_zoom_keeps_only_the_points_inside_it(x, state, expected):
     assert zoomed(x, lambda snapshot: apply_plotly_state(snapshot, state, [], [snapshot.series])) == expected
 
 
+def window(start, end, kind='value', **more):
+    return {'start': 10, 'end': 60, 'startValue': start, 'endValue': end, 'type': kind, **more}
+
+
+def scatter_and_line():
+    """A scatter chart with sizes, and a line, which can cross the view between points outside it."""
+    points = {'x': [10, 50, 20, 21], 'part_of': 'S'}
+    groups = [[glimpse.Series(name='S', y=[5, 6, 30, 7], **points), glimpse.Series(name='S size', y=[0, 1, 2, 3], **points)],
+              [glimpse.Series(name='L', x=[10, 50, 20, 21], y=[5, 6, 30, 7])]]
+    snapshot = glimpse.ElementSnapshot(id='chart-1', kind='chart', series=[item for group in groups for item in group])
+    return snapshot, groups
+
+
+@pytest.mark.parametrize('zoom, zoom_y, horizontal, sizes, line, text', [
+    (window(9, 25), window(4, 9.5), False, [0, 3], [5, 30, 7], '10% to 60% of the axis, y axis from 4 to 9.5'),
+    (None, window(4, 9.5), False, [0, 1, 3], [5, 6, 30, 7], 'y axis from 4 to 9.5'),
+    ({'start': 0, 'end': 100}, {'start': 0, 'end': 100}, False, [0, 1, 2, 3], [5, 6, 30, 7], None),
+    # On a horizontal chart, a series' x is on the y axis.
+    (window(4, 9.5), window(9, 25), True, [0, 3], [5, 30, 7], '10% to 60% of the axis, x axis from 4 to 9.5'),
+    (None, window(0, 1, 'time'), False, [], [5, 6, 30, 7], '10% to 60% of the y axis'),
+    (None, window('bad', None), False, [0, 1, 2, 3], [5, 6, 30, 7], '10% to 60% of the y axis'),
+])
+def test_echart_zoom_on_the_other_axis_leaves_out_points_but_not_lines(zoom, zoom_y, horizontal, sizes, line, text):
+    from glimpse.adapters.nicegui.probe import apply_echart_state
+
+    snapshot, groups = scatter_and_line()
+    state = {'zoom': zoom, 'zoom_y': zoom_y, 'points': [{'x': zoom, 'y': zoom_y}]}
+    apply_echart_state(snapshot, state, 'value', [], None, horizontal, groups)
+    assert snapshot.series[1].y == sizes and snapshot.series[2].y == line
+    assert snapshot.series[0].y == [[5, 6, 30, 7][index] for index in sizes]
+    assert snapshot.state.get('zoom') == text
+
+
+@pytest.mark.parametrize('state, sizes, line, text', [
+    ({'range': [9, 25], 'points': [{'range': [4, 9.5]}, None]}, [0, 3], [5, 30, 7],
+     'x axis from 9 to 25, y axis from 4 to 9.5'),
+    ({'range': None, 'points': [{'range': [4, 9.5]}, None]}, [0, 1, 3], [5, 6, 30, 7], 'y axis from 4 to 9.5'),
+    # The app's own range, with every point in it.
+    ({'range': None, 'points': [{'range': [0, 100]}, None]}, [0, 1, 2, 3], [5, 6, 30, 7], None),
+    ({'range': None, 'points': 'bad'}, [0, 1, 2, 3], [5, 6, 30, 7], None),
+])
+def test_plotly_box_zoom_leaves_out_points_but_not_lines(state, sizes, line, text):
+    from glimpse.adapters.nicegui.probe import apply_plotly_state
+
+    snapshot, groups = scatter_and_line()
+    apply_plotly_state(snapshot, state, [], groups)
+    assert snapshot.series[1].y == sizes and snapshot.series[2].y == line
+    assert snapshot.state.get('zoom') == text
+
+
 @pytest.mark.parametrize('series', [
     {'type': 'heatmap', 'coordinateSystem': 'geo', 'data': [[-3.7, 40.4, 5]]},
     {'type': 'radar', 'data': [{'name': 'Team', 'value': [1, 2, 3]}]},

@@ -230,28 +230,30 @@ def test_zoomed_scatter_charts_send_the_points_the_browser_draws(browser, serve)
     # A date without a time zone is in the browser's, so the browser is in another one than the server.
     page = browser.new_context(timezone_id='America/New_York').new_page()
     page.goto(serve('tests/e2e/zoomed_scatter_app.py'))
-    page.wait_for_function("() => document.querySelectorAll('.js-plotly-plot .scatterlayer .points').length === 4")
+    page.wait_for_function("() => document.querySelectorAll('.js-plotly-plot .scatterlayer .points').length === 7")
     drawn = page.evaluate("""() => {
         const drawn = {};
         for (const element of document.querySelectorAll('.nicegui-echart')) {
-            const series = getElement(element).chart.getModel().getSeriesByIndex(0);
-            drawn[series.name] = Array.from(series.getData().mapArray('y', (y) => y));
+            const series = getElement(element).chart.getModel().getSeries().pop();
+            const data = series.getData();
+            drawn[series.name] = Array.from({length: data.count()}, (_, i) => data.getRawIndex(i));
         }
         for (const plot of document.querySelectorAll('.js-plotly-plot')) {
-            const axis = plot._fullLayout.xaxis;
-            drawn[plot.data[0].name] = plot.data[0].y.filter((y, i) => {
-                const pixel = axis.d2p(plot.data[0].x[i]);
-                return pixel >= 0 && pixel <= axis._length;
-            });
+            const {xaxis, yaxis} = plot._fullLayout;
+            const inside = (axis, value) => axis.d2p(value) >= 0 && axis.d2p(value) <= axis._length;
+            const {name, x, y} = plot.data[0];
+            drawn[name] = x.map((_, i) => i).filter((i) => inside(xaxis, x[i]) && inside(yaxis, y[i]));
         }
         return drawn;
     }""")
-    assert len(drawn) == 9 and all(drawn.values())
+    assert len(drawn) == 15 and all(drawn.values())
     open_panel(page)
     ask(page, 'What is on this page?')
     sent = what_was_sent(page)
     for name, expected in drawn.items():
-        line = next(line for line in sent.splitlines() if f'Series "{name}"' in line)
+        # With a second axis zoomed, the sizes hold the points' places in the data.
+        title = f'{name} size' if name[0] in 'BQ' else name
+        line = next(line for line in sent.splitlines() if f'Series "{title}"' in line)
         assert [int(y) for y in re.findall(r'=(\d+)(?=[,;\s]|$)', line.split('points', 1)[1])] == expected, line
     page.context.close()
 

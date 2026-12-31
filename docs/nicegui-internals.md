@@ -23,7 +23,7 @@ A NiceGUI maintainer confirmed the status of `props`, `classes`, `style`, `Slot.
 |---|---|---|
 | `getElement(id)` | Finding a component from the probe | Used in NiceGUI's own `get_client_data`, undocumented as an API |
 | `.api` on the grid component | AG Grid's public API | The component attribute is internal, and the API is public |
-| `.chart` on the echart component | ECharts' public `getOption()` | The component attribute is internal, and the API is public |
+| `.chart` on the echart component | ECharts' public `getOption()`, and its internal `getModel()` for the zoom on each axis | The component attribute and `getModel()` are internal. The toolbox's zoom is only in the model. A browser test covers it, and the model is told if the read fails |
 | `.$el` on the plotly component, with `.layout` and `.data` | Plotly's documented graph div properties | The Vue attribute is standard |
 | `.renderer`, `.scene` and `.camera` on the scene component | Rendering a `ui.scene` once more right before a screenshot, because WebGL clears its buffer after each frame | Internal component attributes. If they change, the scene is drawn as it is, which may be blank |
 | `document.getElementById(element.html_id)` | Finding the DOM node of an element to capture, and of withheld parts to paint over | `html_id` is public |

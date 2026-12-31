@@ -566,24 +566,26 @@ def echart(element: Element, walker: Any) -> ElementSnapshot | None:
     if isinstance(series_options, dict):
         series_options = [series_options]
     axis_type = str(category_axis.get('type') or ('category' if categories else 'value'))
-    series: list[Series] = []
+    groups: list[list[Series]] = []
     column = 1
     for index, item in enumerate(series_options or []):
         if not isinstance(item, dict):
+            groups.append([])
             continue
         dataset = _echart_dataset(options.get('dataset'), item) if item.get('data') is None else None
         labels = _ECHART_PARTS.get(str(item.get('type')))
         if _echart_is_drawn_only(item, dataset):
-            series.append(_drawn_only(str(item.get('name') or f'Series {index + 1}'), str(item.get('type') or '')))
+            groups.append([_drawn_only(str(item.get('name') or f'Series {index + 1}'), str(item.get('type') or ''))])
         elif item.get('type') == 'heatmap' and item.get('coordinateSystem') != 'calendar':
             # On a calendar there is one value for each date, which reads like a line.
-            series += _echart_heatmap(str(item.get('name') or f'Series {index + 1}'), item, options, dataset)
+            groups.append(_echart_heatmap(str(item.get('name') or f'Series {index + 1}'), item, options, dataset))
         elif labels:
-            series += _echart_parts(item, index, labels, categories, dataset, axis_type, horizontal, column)
+            groups.append(_echart_parts(item, index, labels, categories, dataset, axis_type, horizontal, column))
         else:
-            series += _echart_series(item, index, options, categories, dataset, horizontal, column)
+            groups.append(_echart_series(item, index, options, categories, dataset, horizontal, column))
         # Without an encode, series that share a dataset take its columns in turn.
         column += len(labels) if labels and dataset else 1
+    series = [item for group in groups for item in group]
     legend = _first(options.get('legend')).get('selected')
     if isinstance(legend, dict):
         for item in series:
@@ -596,7 +598,7 @@ def echart(element: Element, walker: Any) -> ElementSnapshot | None:
         state['y_axis'] = y_axis['name']
     snapshot = _snapshot(element, walker, 'chart', label=str(title or ''), series=series, state=state,
                          readable=_any_readable(series))
-    walker.probe_echart(element, snapshot, axis_type, _plain(categories))
+    walker.probe_echart(element, snapshot, axis_type, _plain(categories), horizontal, groups)
     return snapshot
 
 
