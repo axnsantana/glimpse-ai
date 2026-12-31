@@ -180,21 +180,23 @@ async def test_look_at_is_offered_for_unreadable_widgets_on_screen_only():
 
 async def test_a_chart_with_a_part_that_text_cannot_hold_can_be_looked_at():
     def heat(**options):
-        return Series('Heat', [], kind='heatmap', readable=False, **options)
+        return Series('Heat', [], kind='surface', readable=False, **options)
 
     page = PageContext(elements=[
         ElementSnapshot(id='chart-1', kind='chart', series=[heat()], readable=False),
         ElementSnapshot(id='chart-2', kind='chart', series=[heat(), Series('Line', [1, 2])]),
         ElementSnapshot(id='chart-3', kind='chart', series=[heat(hidden=True), Series('Line', [1, 2])]),
         ElementSnapshot(id='chart-4', kind='chart', series=[heat()], readable=False, screenshot=False),
+        ElementSnapshot(id='chart-5', kind='chart', series=[Series('Load Noon', [1, 2], part_of='Load', visual=True)]),
     ])
     provider = VisionProvider([TextMessageContent('No.'), RoundResult()])
     rendered = (await run(session(claude(provider), page, screenshots='unreadable'))).page.rendered
     assert '[chart-1] chart (no readable data, look_at can show it)' in rendered
-    assert 'Series "Heat" (heatmap): drawn on the chart, but its data cannot be read as text' in rendered
+    assert 'Series "Heat" (surface): drawn on the chart, but its data cannot be read as text' in rendered
     assert '[chart-2] chart (look_at can show it)' in rendered and 'Series "Line": 0=1, 1=2' in rendered
-    assert '[chart-3] chart\n' in rendered, 'the user hid the heatmap, and the line is read in full'
+    assert '[chart-3] chart\n' in rendered, 'the user hid the surface, and the line is read in full'
     assert '[chart-4] chart (no readable data)\n' in rendered
+    assert '[chart-5] chart (look_at can show it)' in rendered and 'Series "Load Noon": 0=1, 1=2' in rendered
     get_series = next(tool for tool in page_tools(page) if tool.name == 'get_series')
     with pytest.raises(ToolInputError, match='cannot be read as points'):
         await get_series.run({'element_id': 'chart-1'})

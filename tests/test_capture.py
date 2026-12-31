@@ -564,7 +564,7 @@ def test_browser_state_covers_every_part_of_a_candlestick():
 
 
 @pytest.mark.parametrize('series', [
-    {'type': 'heatmap', 'data': [[0, 0, 5], [1, 0, 7]]},
+    {'type': 'heatmap', 'coordinateSystem': 'geo', 'data': [[-3.7, 40.4, 5]]},
     {'type': 'radar', 'data': [{'name': 'Team', 'value': [1, 2, 3]}]},
     {'type': 'sankey', 'data': [{'name': 'a'}, {'name': 'b'}], 'links': [{'source': 'a', 'target': 'b', 'value': 1}]},
     {'type': 'treemap', 'data': [{'name': 'a', 'value': 3, 'children': [{'name': 'b', 'value': 3}]}]},
@@ -583,6 +583,53 @@ async def test_echart_series_that_text_cannot_hold_are_left_to_an_image(user: Us
     assert [(s.name, s.kind, s.y, s.readable) for s in chart.series] == [('S', series['type'], [], False)]
 
 
+GRID = [('Load Noon', ['Mon', 'Tue'], [30, 35]), ('Load Evening', ['Mon', 'Tue'], [22, None])]
+
+
+@pytest.mark.parametrize('axes, options, series', [
+    ((['Mon', 'Tue'], ['Noon', 'Evening']), {}, {'data': [[0, 0, 30], [1, 0, 35], [0, 1, 22], [1, 1, '-']]}),
+    ((['Mon', 'Tue'], ['Noon', 'Evening']), {},
+     {'data': [{'value': ['Tue', 'Noon', 35]}, {'value': ['Mon', 'Noon', 30]}, {'value': ['Mon', 'Evening', 22]}]}),
+    ((None, None), {'dataset': {'source': [['v', 'day', 'time'], [30, 'Mon', 'Noon'], [35, 'Tue', 'Noon'], [22, 'Mon', 'Evening']],
+                                'sourceHeader': True}}, {'encode': {'x': 'day', 'y': 'time', 'value': 'v'}}),
+])
+async def test_echart_heatmaps_are_read_by_row_and_offer_an_image(user: User, axes, options, series):
+    @ui.page('/')
+    def page():
+        x, y = ({'type': 'category', **({'data': data} if data else {})} for data in axes)
+        ui.echart({'xAxis': x, 'yAxis': y, **options, 'series': [{'type': 'heatmap', 'name': 'Load', **series}]})
+        attach()
+
+    chart = next(element for element in (await capture(user)).elements if element.kind == 'chart')
+    assert [(s.name, s.x, s.y) for s in chart.series] == GRID
+    assert chart.readable and chart.needs_image and not chart.has_unreadable_part
+    assert {s.chart_name for s in chart.series} == {'Load'}
+
+
+async def test_plotly_heatmaps_are_read_by_row_unless_they_are_pictures(user: User):
+    import numpy as np
+
+    def plot(title, **trace):
+        ui.plotly({'data': [{'type': 'heatmap', 'name': 'Load', **trace}], 'layout': {'title': title}})
+
+    @ui.page('/')
+    def page():
+        plot('Lists', x=['Mon', 'Tue'], y=['Noon', 'Evening'], z=[[30, 35], [22, None]])
+        ui.plotly(go.Figure(go.Heatmap(name='Load', x=['Mon', 'Tue'], z=np.array([[30, 35], [22, 27]])),
+                            layout={'title': {'text': 'NumPy'}}))
+        plot('Edges', x=[0, 1, 2], z=[[30, 35]])
+        plot('Picture', z=[[1, 2]] * 51)
+        attach()
+
+    page_context = await capture(user)
+    assert [(s.name, s.x, s.y) for s in element_by_label(page_context, 'Lists').series] == GRID
+    assert [(s.name, s.x, s.y) for s in element_by_label(page_context, 'NumPy').series] == [
+        ('Load row 0', ['Mon', 'Tue'], [30, 35]), ('Load row 1', ['Mon', 'Tue'], [22, 27])]
+    for title in ('Edges', 'Picture'):
+        assert not element_by_label(page_context, title).readable, title
+    assert all(element_by_label(page_context, title).needs_image for title in ('Lists', 'NumPy', 'Edges', 'Picture'))
+
+
 async def test_charts_with_exact_values_stay_readable_and_a_mixed_chart_keeps_its_line(user: User):
     @ui.page('/')
     def page():
@@ -590,7 +637,7 @@ async def test_charts_with_exact_values_stay_readable_and_a_mixed_chart_keeps_it
         ui.echart({'title': {'text': 'Calendar'}, 'calendar': {'range': '2026-12'},
                    'series': [{'type': 'heatmap', 'coordinateSystem': 'calendar', 'data': [['2026-12-28', 4]]}]})
         ui.echart({'title': {'text': 'Empty'}, 'xAxis': {}, 'yAxis': {}, 'series': [{'type': 'line', 'data': []}]})
-        ui.plotly({'data': [{'type': 'heatmap', 'name': 'Heat', 'z': [[1, 2], [3, 4]]},
+        ui.plotly({'data': [{'type': 'contour', 'name': 'Heat', 'z': [[1, 2], [3, 4]]},
                             {'type': 'scatter', 'name': 'Line', 'x': ['a', 'b'], 'y': [1, 2]}], 'layout': {'title': 'Mixed'}})
         ui.plotly({'data': [{'type': 'scatterpolar', 'r': [1], 'theta': [90]}], 'layout': {'title': 'Polar'}})
         attach()
@@ -599,7 +646,7 @@ async def test_charts_with_exact_values_stay_readable_and_a_mixed_chart_keeps_it
     flat, calendar = element_by_label(page_context, 'Flat'), element_by_label(page_context, 'Calendar')
     assert (flat.series[0].x, flat.series[0].y) == (['a'], [3])
     assert (calendar.series[0].x, calendar.series[0].y) == (['2026-12-28'], [4])
-    assert not any(element_by_label(page_context, name).has_unreadable_part for name in ('Flat', 'Calendar', 'Empty'))
+    assert not any(element_by_label(page_context, name).needs_image for name in ('Flat', 'Calendar', 'Empty'))
     mixed = element_by_label(page_context, 'Mixed')
     assert mixed.readable and mixed.has_unreadable_part
     assert [s.name for s in mixed.points] == ['Line']

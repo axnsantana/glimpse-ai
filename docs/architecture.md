@@ -138,7 +138,7 @@ An extractor is a function that turns one NiceGUI element into an `ElementSnapsh
 | `ui.label`, `ui.markdown`, `ui.html`, `ui.code` | The text a user would see, without scripts, comments or hidden nodes |
 | `ui.input`, `ui.select`, `ui.switch` and other inputs | Label, value and options. Passwords and names like `api_key` become `[withheld]` |
 | `ui.table`, `ui.aggrid` | Displayed columns, rows, filter, sort, selection and page |
-| `ui.echart`, `ui.plotly`, `ui.pyplot` | Series with their names, kinds and points. A candlestick is read as four series (open, close, low, high) and a boxplot as five. For `ui.pyplot`, lines only |
+| `ui.echart`, `ui.plotly`, `ui.pyplot` | Series with their names, kinds and points. A candlestick is read as four series (open, close, low, high) and a boxplot as five. A heatmap is read as one series for each row. For `ui.pyplot`, lines only |
 | `ui.leaflet` | Where the map is centred and its zoom. Its layers need a [screenshot](screenshots.md) |
 | `ui.scene`, `ui.image`, `ui.video` and others | Marked as "no readable data", so the model does not guess |
 

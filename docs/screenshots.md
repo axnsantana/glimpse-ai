@@ -1,6 +1,6 @@
 # Screenshots
 
-Some widgets hold nothing Glimpse can read as text: a Leaflet map, a 3D scene, a picture, a video, a Highcharts or Altair chart, a bar chart drawn with matplotlib, a heatmap, or a custom component. With screenshots on, the assistant can ask for an image of one of them when a question needs it (CAP-8).
+Some widgets hold nothing Glimpse can read as text: a Leaflet map, a 3D scene, a picture, a video, a Highcharts or Altair chart, a bar chart drawn with matplotlib, a Sankey diagram, or a custom component. With screenshots on, the assistant can ask for an image of one of them when a question needs it (CAP-8).
 
 Screenshots are off by default. Extractors stay the first choice wherever data can be read, because text is exact, costs fewer tokens and works with every model.
 
@@ -40,10 +40,12 @@ glimpse.describe(id_photo, screenshot=False)  # never captured
 
 Glimpse reads a chart as series of points. That is exact for lines, bars, scatter charts, pies, candlesticks and boxplots, so with `screenshots="unreadable"` those stay text only. Other charts lose their meaning as points, so they count as unreadable, and the assistant can look at an image of them:
 
-- **ECharts:** `heatmap` (except on a calendar), `radar`, `graph`, `sankey`, `chord`, `tree`, `treemap` and `sunburst` with nested data, `themeRiver`, `parallel`, `lines`, `custom`, the 3D series, and series the browser computes with a dataset `transform`.
-- **Plotly:** heatmaps, contours, surfaces and other 3D traces, maps, polar, ternary, Smith and carpet charts, `sankey`, `parcoords`, `parcats`, `splom`, `table`, `indicator` and `image`.
+- **ECharts:** `radar`, `graph`, `sankey`, `chord`, `tree`, `treemap` and `sunburst` with nested data, `themeRiver`, `parallel`, `lines`, `custom`, the 3D series, and series the browser computes with a dataset `transform`.
+- **Plotly:** contours, surfaces and other 3D traces, maps, polar, ternary, Smith and carpet charts, `sankey`, `parcoords`, `parcats`, `splom`, `table`, `indicator` and `image`.
 
-When one chart mixes both kinds, such as a line over a heatmap, the assistant gets the line's points and can also look at the image.
+A **heatmap** gets both. Each row is read as a series, such as "Load Monday", with exact values, and the assistant can also look at the image for its pattern. Heatmaps with more than 50 rows, on a map or with numeric axes in ECharts are left to the image. A heatmap on an ECharts calendar has one value for each date, so it is read as text only.
+
+When one chart mixes both kinds, such as a line over a contour, the assistant gets the line's points and can also look at the image.
 
 A model reads values from an image by eye, so they are approximate. If exact numbers matter, add them with `glimpse.describe(chart, value=...)`.
 

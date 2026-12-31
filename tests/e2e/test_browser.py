@@ -749,10 +749,12 @@ def test_screenshots_capture_real_widgets_with_withheld_parts_painted_over(page,
     assert ask(page, 'look 3d scene').startswith('IMAGE 3d-scene-')
     assert _share(_inspected_image(page), lambda r, g, b: g > 200 and r < 60 and b < 60) > 0.005
 
-    # A heatmap counts as unreadable, so it needs no describe(screenshot=True).
+    # A heatmap is read by row, and its image is offered with no describe(screenshot=True).
     assert ask(page, 'look load-heatmap').startswith('IMAGE load-heatmap')
     assert _share(_inspected_image(page), red) > 0.2
-    assert '[load-heatmap] chart (no readable data, look_at can show it)' in what_was_sent_again(page)
+    sent = what_was_sent_again(page)
+    assert '[load-heatmap] chart (look_at can show it)' in sent
+    assert 'Series "Load AM" (heatmap): Mon=1, Tue=2' in sent and 'Series "Load PM" (heatmap): Mon=3, Tue=4' in sent
 
     # A matplotlib figure is rendered on the server, as a PNG.
     answer = ask(page, 'look units-plot')

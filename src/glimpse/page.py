@@ -34,7 +34,9 @@ class Series:
 
     A candlestick named "ACME" is read as "ACME open", "ACME close", "ACME low" and "ACME high"."""
     readable: bool = True
-    """False for a series whose data makes no sense as a list of points, such as a heatmap. It has no points then."""
+    """False for a series whose data makes no sense as a list of points, such as a Sankey diagram. It has no points then."""
+    visual: bool = False
+    """True when an image adds to the points, such as for a heatmap, whose rows are read as one series each."""
 
     @property
     def chart_name(self) -> str:
@@ -154,8 +156,13 @@ class ElementSnapshot:
 
     @property
     def has_unreadable_part(self) -> bool:
-        """Whether some of what the user sees here cannot be read, such as a heatmap under a line."""
+        """Whether some of what the user sees here cannot be read, such as a 3D shape beside a line."""
         return not self.readable or any(not series.readable and not series.hidden for series in self.series or ())
+
+    @property
+    def needs_image(self) -> bool:
+        """Whether an image tells more than the text, because a part cannot be read or its pattern matters."""
+        return self.has_unreadable_part or any(series.visual for series in self.points)
 
 
 @dataclass
