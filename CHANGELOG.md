@@ -7,6 +7,7 @@
   - A question asked right after "New chat", or after opening a saved conversation, was dropped while the previous answer was still stopping, which can take seconds with some engines. It is now answered at once.
   - If the server does not confirm a question within 1.5 seconds, the panel says that it is waiting for the connection. After 10 seconds it says that the question did not arrive. Sending it again never asks it twice.
 - **Fixed: "New chat" while an approval card was open brought the old question back** and left the panel on "Stop".
+- **Fixed: answers could show codes such as `[chart-99]` instead of a source link** ([#89](https://github.com/axnsantana/glimpse-ai/issues/89)). Some models write the code without `ref:`. It now becomes a source link when that element is on the page, and is left out when the element went away during the answer. Other text in brackets, links and code stay as they are. Codes that are still being written no longer flash while the answer appears. After an action, the list of changes that the model gets now names elements in the form that answers cite, so models copy the wrong form less often.
 - New labels for these messages: `send_waiting`, `send_failed`, `send_restored` and `send_busy`. If you translate the panel with `labels=`, add them. See [docs/labels.md](docs/labels.md).
 
 ## 0.9.1 (2026-12-31)

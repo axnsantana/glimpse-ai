@@ -52,7 +52,7 @@ from .followups import DEFAULT_FOLLOW_UPS, FOLLOW_UPS_EVENT, clean_follow_ups, s
 from .images import Image, ImageError
 from .labels import ENGLISH, Labels
 from .page import ElementSnapshot, PageContext
-from .sanitize import check_blocks, render_safe
+from .sanitize import check_blocks, hide_open_citation, render_safe
 from .serialize import changes_text
 from .telemetry import SessionTelemetry, TurnTrace
 from .tools import READ_TOOL_NAMES, Tool, ToolInputError, look_at_tool
@@ -99,6 +99,8 @@ class Turn:
     text: str = ''
     blocks: list[dict[str, Any]] = field(default_factory=list)
     citations: list[str] = field(default_factory=list)
+    gone_ids: set[str] = field(default_factory=set)
+    """IDs from readings of the page before an action in this answer. Codes for elements that are gone are left out."""
     notices: list[str] = field(default_factory=list)
     engine_notices: list[str] = field(default_factory=list)
     """Remarks from the engine, such as an answer that was cut off."""
@@ -668,7 +670,10 @@ class ChatSession:
         known = {element.id for element in turn.page.elements} if turn.page else set()
         streaming = turn.status in ('reading', 'thinking', 'streaming')
         shown = strip_actions_note(split_follow_ups(turn.text, streaming=streaming)[0], streaming=streaming)
-        document = render_safe(shown, known_ids=known, allowed_link_hosts=self.config.allowed_link_hosts)
+        if turn.status != 'done':
+            shown = hide_open_citation(shown, known | turn.gone_ids)
+        document = render_safe(shown, known_ids=known, gone_ids=turn.gone_ids,
+                               allowed_link_hosts=self.config.allowed_link_hosts)
         turn.blocks = document.blocks
         turn.removed_images, turn.blocked_links = document.removed_images, document.blocked_links
         turn.citations = document.citations
@@ -955,6 +960,7 @@ class ChatSession:
         if trace is not None:
             trace.capture_done(span, fresh)
         changes = changes_text(page.elements, fresh.elements)
+        turn.gone_ids |= {element.id for element in page.elements}
         page.elements, page.notes, page.captured_at = fresh.elements, fresh.notes, fresh.captured_at
         self._mark_lookable(page)
         return ('The page was read again after this action. The page state in the question is from before it, '

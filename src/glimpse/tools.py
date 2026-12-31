@@ -74,6 +74,8 @@ class Tool:
                 raise ToolInputError(f'Unknown argument: {name}')
             if value is None:
                 continue
+            if name in ('element_id', 'item_id') and isinstance(value, str):
+                value = value.removeprefix('ref:')  # Results name elements as answers cite them, and models copy that
             _check_value(name, value, properties[name])
             cleaned[name] = value
         return cleaned

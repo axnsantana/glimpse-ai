@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from glimpse.sanitize import is_allowed_url, render_safe
+from glimpse.sanitize import hide_open_citation, is_allowed_url, render_safe
 
 
 def tree(text: str, **options) -> str:
@@ -91,6 +91,41 @@ def test_citations_only_for_elements_in_this_snapshot():
     assert document.citations == ['chart-1']
     dumped = json.dumps(document.blocks)
     assert 'not-real' not in dumped
+
+
+def test_a_bare_id_of_a_known_element_is_a_citation():
+    """Some models copy the ID as the page state writes it, without ref: (#89)."""
+    document = render_safe('Up **[chart-1]**, see [3d-scene-7].\n\n| a |\n|---|\n| [chart-1] |',
+                           known_ids={'chart-1', '3d-scene-7'})
+    assert document.citations == ['chart-1', '3d-scene-7']
+    assert '[chart-1]' not in json.dumps(document.blocks)
+    assert document.blocks[1]['rows'] == [[[{'t': 'ref', 'id': 'chart-1'}]]]
+
+
+@pytest.mark.parametrize('text', [
+    '[chart-9]', '[x] and [1]', '[see chart-1]', '[chart-1](/home)', '[chart-1](https://evil.test/a)', '`[chart-1]`',
+    '```\n[chart-1]\n```', '![chart-1](https://evil.test/a)',
+])
+def test_other_text_in_brackets_is_not_a_citation(text):
+    document = render_safe(text, known_ids={'chart-1'})
+    assert document.citations == []
+    assert "'t': 'ref'" not in str(document.blocks)
+    if '(' not in text:
+        assert text.strip('`\n') in ''.join(node['v'] for block in document.blocks for node in block.get('c', [block]))
+
+
+def test_a_bare_id_of_an_element_that_is_gone_is_left_out():
+    document = render_safe('Was [chart-1] and [chart-9].', known_ids={'chart-2'}, gone_ids={'chart-1'})
+    assert ''.join(node['v'] for node in document.blocks[0]['c']) == 'Was  and [chart-9].'
+    assert document.citations == []
+
+
+@pytest.mark.parametrize(('text', 'shown'), [
+    ('Up [', 'Up '), ('Up [r', 'Up '), ('Up [ref:cha', 'Up '), ('Up [char', 'Up '), ('Up [chart-1', 'Up '),
+    ('Up [note', 'Up [note'), ('Up [1', 'Up [1'), ('Up [chart-1] now', 'Up [chart-1] now'), ('Up', 'Up'),
+])
+def test_a_code_still_being_written_is_hidden(text, shown):
+    assert hide_open_citation(text, {'chart-1'}) == shown
 
 
 def test_markdown_structure():

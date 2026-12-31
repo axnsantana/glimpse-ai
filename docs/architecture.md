@@ -422,7 +422,7 @@ Model output is untrusted too. It may repeat instructions planted in a page, so 
 
 1. The session collects the text and redraws at most every 50 ms.
 2. For each update, [`render_safe()`](../src/glimpse/sanitize.py) parses the whole text into a tree of simple blocks: paragraphs, lists, tables, code. Images become a note. Links stay clickable only for same-site paths and hosts in `allowed_link_hosts`.
-3. Citations such as `[ref:table-13]` become source buttons if the ID is in this snapshot, and are dropped if not.
+3. Citations such as `[ref:table-13]` become source buttons if the ID is in this snapshot, and are dropped if not. Some models write `[table-13]`, as the page state does. That becomes a source button too if the ID is in this snapshot, is dropped if an action in this answer took the element off the page, and otherwise stays as text.
 4. The server sends the tree to `panel.js`, which builds DOM nodes with `textContent`. There is no `innerHTML`.
 
 Clicking a source scrolls to the element. If it is on another tab, the server opens that tab first.

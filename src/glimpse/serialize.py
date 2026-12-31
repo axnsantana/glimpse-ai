@@ -232,7 +232,8 @@ def changes_text(before: list[ElementSnapshot], after: list[ElementSnapshot]) ->
 
 
 def _name(element: ElementSnapshot) -> str:
-    return f'[{element.id}] {element.kind}' + (f' "{_clip(element.label, 80)}"' if element.label else '')
+    # In the form that answers cite. With the bare ID here, some models copied it into the answer (#89).
+    return f'[ref:{element.id}] {element.kind}' + (f' "{_clip(element.label, 80)}"' if element.label else '')
 
 
 def _facts(element: ElementSnapshot) -> dict[str, str]:

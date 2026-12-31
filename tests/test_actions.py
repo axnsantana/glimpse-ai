@@ -425,6 +425,38 @@ async def test_the_read_tools_see_the_page_after_an_action():
     assert 'read again' in turn.text and '"After"' in turn.text
 
 
+async def test_a_tool_takes_the_id_as_the_list_of_changes_writes_it():
+    page = PageContext(elements=[glimpse.ElementSnapshot(id='text-1', kind='text', text='Hello')])
+    get_element = next(tool for tool in page.tools if tool.name == 'get_element')
+    assert await get_element.run({'element_id': 'ref:text-1'}) == await get_element.run({'element_id': 'text-1'})
+
+
+async def test_codes_for_what_an_action_added_or_removed_are_never_shown_raw():
+    """Models write [chart-2] as well as [ref:chart-2], also for elements an action just added (#89)."""
+    @glimpse.action(level='view')
+    def redraw() -> str:
+        """Draw another chart."""
+        return 'ok'
+
+    async def engine(messages, page):
+        await next(tool for tool in page.tools if tool.name == 'redraw').run({})
+        for piece in ('New [cha', 'rt-2], old [chart', '-1], marked [ref:ch', 'art-2].'):
+            yield piece
+
+    pages = [PageContext(elements=[glimpse.ElementSnapshot(id=name, kind='chart')]) for name in ('chart-1', 'chart-2')]
+    session = session_with(engine, [redraw], pages[0])
+    session.pages.append(pages[1])
+    shown = []
+    session.on_turn = lambda turn: shown.append(str(turn.blocks))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr('glimpse.session.RENDER_INTERVAL', 0)
+        await session.ask('Draw it')
+    turn = session.turns[-1]
+    assert turn.citations == ['chart-2']
+    assert len(shown) > 4
+    assert not any('[' in blocks.replace("[{'t'", '').replace('[]', '') for blocks in shown), shown
+
+
 async def test_the_model_is_told_what_else_an_action_changed():
     # Redrawing a grid clears its filter, and models kept saying that the filter was still on.
     def grid(rows: int, state: dict) -> glimpse.ElementSnapshot:
@@ -442,7 +474,7 @@ async def test_the_model_is_told_what_else_an_action_changed():
     session.pages.append(PageContext(elements=[grid(60, {}), same]))
     await session.ask('Flag it')
     text = session.turns[-1].text
-    assert '- [table-1] table "Orders": number of rows is now 60, was 21 of 60, filtered' in text
+    assert '- [ref:table-1] table "Orders": number of rows is now 60, was 21 of 60, filtered' in text
     assert 'filter is now none, was "n > 500"' in text and 'text-1' not in text
 
 
@@ -452,8 +484,8 @@ def test_changes_name_new_gone_and_hidden_elements_and_stay_short():
 
     assert changes_text([text(1)], [text(1)]) == ''
     changed = changes_text([text(1), text(2)], [text(2, hidden_reason='inactive tab'), text(3)])
-    assert changed.splitlines() == ['- [text-2] text: on screen is now no (inactive tab), was yes.',
-                                    '- [text-3] text is new.', '- [text-1] text is gone.']
+    assert changed.splitlines() == ['- [ref:text-2] text: on screen is now no (inactive tab), was yes.',
+                                    '- [ref:text-3] text is new.', '- [ref:text-1] text is gone.']
     many = changes_text([], [text(n) for n in range(40)]).splitlines()
     assert len(many) == 13 and many[-1] == '- 28 more elements changed.'
 
