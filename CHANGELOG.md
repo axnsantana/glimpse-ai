@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.2 (2026-12-31)
 
 - **Fixed: a question could vanish from the panel** ([#70](https://github.com/axnsantana/glimpse-ai/issues/70)). The text box was emptied before the server had the question. It now keeps the question until the server confirms it.
   - After a lost connection, NiceGUI can reload the page. The panel now opens with the question back in the text box, and the user decides whether to send it.
