@@ -236,7 +236,8 @@ def apply_echart_state(snapshot: ElementSnapshot, state: dict, axis_type: str, n
     zoom = zooms[names[0]] if _is_zoomed(zooms[names[0]]) else None
     seen = []
     if zoom is not None:
-        seen.append(f'{zoom["start"]:g}% to {zoom["end"]:g}% of the axis')
+        seen.append(_range_text(names[0], zoom) if _has_numbers(zoom)
+                    else f'{zoom["start"]:g}% to {zoom["end"]:g}% of the axis')
     if _is_zoomed(across := zooms[names[1]]):
         seen.append(_range_text(names[1], across))
     points = state.get('points')
@@ -260,10 +261,14 @@ def _is_zoomed(zoom: Any) -> bool:
     return _is_number(start) and _is_number(end) and not (start <= 0 and end >= 100)
 
 
+def _has_numbers(zoom: dict) -> bool:
+    """Whether the ends of a zoom mean something to a reader. From a percentage, a model guesses the values wrong."""
+    return zoom.get('type') in ('value', 'log') and _is_number(zoom.get('startValue')) and _is_number(zoom.get('endValue'))
+
+
 def _range_text(name: str, zoom: dict) -> str:
-    start, end = zoom.get('startValue'), zoom.get('endValue')
-    if zoom.get('type') in ('value', 'log') and _is_number(start) and _is_number(end):
-        return f'{name} axis from {start:g} to {end:g}'
+    if _has_numbers(zoom):
+        return f'{name} axis from {zoom["startValue"]:.10g} to {zoom["endValue"]:.10g}'
     return f'{zoom["start"]:g}% to {zoom["end"]:g}% of the {name} axis'
 
 

@@ -694,11 +694,11 @@ def scatter_and_line():
 
 
 @pytest.mark.parametrize('zoom, zoom_y, horizontal, sizes, line, text', [
-    (window(9, 25), window(4, 9.5), False, [0, 3], [5, 30, 7], '10% to 60% of the axis, y axis from 4 to 9.5'),
+    (window(9, 25), window(4, 9.5), False, [0, 3], [5, 30, 7], 'x axis from 9 to 25, y axis from 4 to 9.5'),
     (None, window(4, 9.5), False, [0, 1, 3], [5, 6, 30, 7], 'y axis from 4 to 9.5'),
     ({'start': 0, 'end': 100}, {'start': 0, 'end': 100}, False, [0, 1, 2, 3], [5, 6, 30, 7], None),
     # On a horizontal chart, a series' x is on the y axis.
-    (window(4, 9.5), window(9, 25), True, [0, 3], [5, 30, 7], '10% to 60% of the axis, x axis from 4 to 9.5'),
+    (window(4, 9.5), window(9, 25), True, [0, 3], [5, 30, 7], 'y axis from 9 to 25, x axis from 4 to 9.5'),
     (None, window(0, 1, 'time'), False, [], [5, 6, 30, 7], '10% to 60% of the y axis'),
     (None, window('bad', None), False, [0, 1, 2, 3], [5, 6, 30, 7], '10% to 60% of the y axis'),
 ])
