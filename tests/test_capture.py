@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime as dt
+
 import plotly.graph_objects as go
 import pytest
 from nicegui import ElementFilter, ui
@@ -626,6 +628,56 @@ def test_browser_state_covers_every_part_of_a_candlestick():
                        traces)
     assert [s.hidden for s in snapshot.series] == [False] * 4 + [True]
     assert all(s.x == DAYS[1:2] for s in snapshot.series)
+
+
+def zoomed(x, apply, y=None):
+    """The positions in the data of the points that are left after a zoom."""
+    series = [glimpse.Series(name=name, x=None if x is None else list(x), y=list(range(len(y or x))), part_of='S')
+              for name in ('S', 'S size')]
+    snapshot = glimpse.ElementSnapshot(id='chart-1', kind='chart', series=series)
+    apply(snapshot)
+    assert series[0].y == series[1].y and series[0].x == series[1].x, 'sizes must stay with their points'
+    assert series[0].total_points == len(y or x)
+    assert x is None or series[0].x == [x[index] for index in series[0].y]
+    return series[0].y
+
+
+# The browser of the user is in New York, 300 minutes behind UTC: from 2 December 00:00 to 5 December 00:00 there.
+NEW_YORK = {'startValue': 1796187600000, 'endValue': 1796446800000, 'offsets': [300, 300]}
+
+
+@pytest.mark.parametrize('axis_type, categories, x, zoom, expected', [
+    ('value', None, [10, 50, 20, None, 7], {'startValue': 9, 'endValue': 25}, [0, 2]),
+    ('value', None, [10, 50, 20], {'startValue': 60, 'endValue': 70}, []),
+    ('log', None, [10, 50, 20], {'startValue': 9, 'endValue': 25}, [0, 2]),
+    ('category', ['a', 'b', 'c', 'd'], list('cadbacda'), {'startValue': 1, 'endValue': 2}, [0, 3, 5]),
+    ('category', [{'value': 'a'}, {'value': 'b'}], ['b', 'a', 'b'], {'startValue': 1, 'endValue': 1}, [0, 2]),
+    ('category', None, list('cadbacda'), {'startValue': 1, 'endValue': 2}, [1, 2, 4, 6, 7]),
+    ('category', ['Mon', 'Mon', 'Tue'], ['Mon', 'Mon', 'Tue'], {'startValue': 1, 'endValue': 2}, [1, 2]),
+    ('time', None, ['2026-12-03', '2026/12/1', '2026-12-20', '2026-12-04 23:30', '2026-12-02T04:59:00Z',
+                    '2026-12-02T00:00:00-05:00', 1796187600000, dt.datetime(2026, 12, 5, 0, 1), None], NEW_YORK, [0, 3, 5, 6]),
+    # A date that Glimpse cannot read: the percentage of the axis is all there is.
+    ('time', None, ['3 Dec', '1 Dec', '20 Dec', '4 Dec', '2 Dec'], {**NEW_YORK, 'start': 50, 'end': 100}, [2, 3, 4]),
+])
+def test_echart_zoom_keeps_only_the_points_inside_it(axis_type, categories, x, zoom, expected):
+    from glimpse.adapters.nicegui.probe import apply_echart_state
+
+    state = {'zoom': {'start': 10, 'end': 60, **zoom}}
+    assert zoomed(x, lambda snapshot: apply_echart_state(snapshot, state, axis_type, [], categories)) == expected
+
+
+@pytest.mark.parametrize('x, state, expected', [
+    ([10, 50, 20, None, 7], {'range': [9, 25]}, [0, 2]),
+    (['2026-12-03T18:00:00', '2026-12-01T00:00:00', '2026-12-20', '2026-12-03T06:00:00', None],
+     {'range': ['2026-12-01', '2026-12-03 12:00']}, [1, 3]),
+    (list('cadbacda'), {'range': [0.5, 2.5], 'categories': ['b', 'c']}, [0, 3, 5]),
+    ([2025.0, 2027.0, 2026.0], {'range': [-0.5, 1.5], 'categories': [2025, 2026]}, [0, 2]),
+    (list('cadbacda'), {'range': [0.5, 2.5]}, [1, 2, 4, 6, 7]),
+])
+def test_plotly_zoom_keeps_only_the_points_inside_it(x, state, expected):
+    from glimpse.adapters.nicegui.probe import apply_plotly_state
+
+    assert zoomed(x, lambda snapshot: apply_plotly_state(snapshot, state, [], [snapshot.series])) == expected
 
 
 @pytest.mark.parametrize('series', [

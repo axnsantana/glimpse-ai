@@ -16,6 +16,9 @@ from __future__ import annotations
 
 import logging
 import math
+import re
+from collections.abc import Iterable
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from nicegui.client import Client
@@ -28,6 +31,7 @@ log = logging.getLogger('glimpse')
 MAX_INDICES = 50_000
 """Keeps the reply under Socket.IO's 1 MB message limit. Past that, the context says rows are partial."""
 MAX_SELECTED = 20
+MAX_CATEGORIES = 5_000
 
 _SCRIPT = r'''
 const read = (id, reader) => {
@@ -62,15 +66,27 @@ for (const id of %(grids)s) out.grids[id] = read(id, (element) => {
 for (const id of %(echarts)s) out.echarts[id] = read(id, (element) => {
   const option = element.chart.getOption();
   const zoom = (option.dataZoom || [])[0];
+  // On a time axis, a date without a time zone is in the browser's.
+  const offset = (value) => typeof value === 'number' ? new Date(value).getTimezoneOffset() : null;
   return {
-    zoom: zoom ? {start: zoom.start, end: zoom.end, startValue: zoom.startValue, endValue: zoom.endValue} : null,
+    zoom: zoom ? {start: zoom.start, end: zoom.end, startValue: zoom.startValue, endValue: zoom.endValue,
+                  offsets: [offset(zoom.startValue), offset(zoom.endValue)]} : null,
     legend: option.legend && option.legend[0] ? option.legend[0].selected : null,
   };
 });
 for (const id of %(plotlies)s) out.plotlies[id] = read(id, (element) => {
   const plot = element.$el;
   const axis = plot.layout.xaxis || {};
-  return {range: axis.autorange ? null : axis.range, visible: plot.data.map((t) => t.visible === undefined ? true : t.visible)};
+  let range = axis.autorange ? null : axis.range;
+  let categories = null;
+  if (range && axis.type === 'log') range = range.map((value) => 10 ** value);
+  // Only Plotly knows the order of its categories, so ask for the ones in view.
+  const drawn = ((plot._fullLayout || {}).xaxis || {});
+  if (range && drawn.type === 'category' && Array.isArray(drawn._categories)) {
+    categories = drawn._categories.slice(Math.max(Math.ceil(range[0]), 0), Math.max(Math.floor(range[1]) + 1, 0));
+    if (categories.length > %(max_categories)d) categories = null;
+  }
+  return {range: range, categories: categories, visible: plot.data.map((t) => t.visible === undefined ? true : t.visible)};
 });
 return out;
 '''
@@ -84,6 +100,7 @@ def build_script(grids: list[int], echarts: list[int], plotlies: list[int]) -> s
         'plotlies': [int(value) for value in plotlies],
         'max_indices': MAX_INDICES,
         'max_selected': MAX_SELECTED,
+        'max_categories': MAX_CATEGORIES,
     }
 
 
@@ -91,7 +108,7 @@ async def apply_browser_state(client: Client, walker: Any, config: GlimpseConfig
     if not (walker.grids or walker.echarts or walker.plotlies):
         return
     script = build_script([element.id for element, _ in walker.grids],
-                          [element.id for element, _, _ in walker.echarts],
+                          [element.id for element, _, _, _ in walker.echarts],
                           [element.id for element, _, _ in walker.plotlies])
     try:
         result = await client.run_javascript(script, timeout=config.probe_timeout)
@@ -104,8 +121,8 @@ async def apply_browser_state(client: Client, walker: Any, config: GlimpseConfig
         return
     for element, snapshot in walker.grids:
         apply_grid_state(snapshot, _entry(result, 'grids', element.id), walker.notes)
-    for element, snapshot, axis_type in walker.echarts:
-        apply_echart_state(snapshot, _entry(result, 'echarts', element.id), axis_type, walker.notes)
+    for element, snapshot, axis_type, categories in walker.echarts:
+        apply_echart_state(snapshot, _entry(result, 'echarts', element.id), axis_type, walker.notes, categories)
     for element, snapshot, traces in walker.plotlies:
         apply_plotly_state(snapshot, _entry(result, 'plotlies', element.id), walker.notes, traces)
 
@@ -173,7 +190,8 @@ def apply_grid_state(snapshot: ElementSnapshot, state: dict, notes: list[str]) -
         snapshot.state['rows_per_page'] = state['page_size']
 
 
-def apply_echart_state(snapshot: ElementSnapshot, state: dict, axis_type: str, notes: list[str]) -> None:
+def apply_echart_state(snapshot: ElementSnapshot, state: dict, axis_type: str, notes: list[str],
+                       categories: list[Any] | None = None) -> None:
     if snapshot.series is None or _shows_server_data(snapshot, state):
         return
     if _failed(state):
@@ -191,37 +209,94 @@ def apply_echart_state(snapshot: ElementSnapshot, state: dict, axis_type: str, n
     if not (isinstance(start, (int, float)) and isinstance(end, (int, float))) or (start <= 0 and end >= 100):
         return
     snapshot.state['zoom'] = f'{start:g}% to {end:g}% of the axis'
+    positions = _category_positions(snapshot.series, categories) if axis_type == 'category' else {}
     for series in snapshot.series:
-        _zoom_echart_series(series, zoom, axis_type)
+        _keep(series, _echart_points_in_zoom(series, zoom, axis_type, positions))
 
 
-def _zoom_echart_series(series: Series, zoom: dict, axis_type: str) -> None:
+def _echart_points_in_zoom(series: Series, zoom: dict, axis_type: str, positions: dict[str, int]) -> Iterable[int]:
+    """The points inside the zoom. They need not be next to each other, as a scatter chart's rows can be in any order."""
+    start, end = zoom.get('startValue'), zoom.get('endValue')
+    if _is_number(start) and _is_number(end):
+        if axis_type == 'category' and isinstance(start, int) and isinstance(end, int):
+            return _in_category_range(series, positions, start, end)
+        if series.x is not None and axis_type in ('value', 'log') and _all_numbers(series.x):
+            return [index for index, x in enumerate(series.x) if x is not None and start <= x <= end]
+        if series.x is not None and axis_type == 'time':
+            times = [_time(x) for x in series.x]
+            offsets = zoom.get('offsets')
+            if not (isinstance(offsets, list) and len(offsets) == 2 and all(_is_number(item) for item in offsets)):
+                offsets = [0, 0]
+            # A time without a zone is compared with the clock of the user's browser, as ECharts reads it.
+            clock = start - offsets[0] * 60_000, end - offsets[1] * 60_000
+            if all(time is not None or x is None for time, x in zip(times, series.x, strict=True)):
+                return [index for index, time in enumerate(times) if time is not None
+                        and (start <= time[0] <= end if time[1] else clock[0] <= time[0] <= clock[1])]
+    # Anything else: fall back on the percentage of the axis.
+    last = len(series.y) - 1
+    return range(math.floor(zoom['start'] / 100 * last), math.ceil(zoom['end'] / 100 * last) + 1)
+
+
+_ECHART_TIME = re.compile(
+    r'(\d{4})(?:[-/](\d{1,2})(?:[-/](\d{1,2})(?:[T ](\d{1,2})(?::(\d{1,2})(?::(\d{1,2})(?:[.,](\d+))?)?)?'
+    r'(Z|[+-]\d\d:?\d\d)?)?)?)?')
+"""The dates that ECharts reads, from a year to a full time with a zone."""
+
+
+def _time(value: Any) -> tuple[float, bool] | None:
+    """A point on a time axis in milliseconds since 1970, and whether that is exact or a clock time without a zone."""
+    if _is_number(value):
+        return value, True
+    if isinstance(value, date):
+        value = value.isoformat()
+    match = _ECHART_TIME.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        return None
+    year, month, day, hour, minute, second, fraction, zone = match.groups()
+    try:
+        moment = datetime(int(year), int(month or 1), int(day or 1), int(hour or 0), int(minute or 0), int(second or 0),
+                          int((fraction or '0')[:3].ljust(3, '0')) * 1000, tzinfo=UTC)
+    except ValueError:
+        return None
+    if zone and zone != 'Z':
+        shift = timedelta(hours=int(zone[1:3]), minutes=int(zone[-2:]))
+        moment += shift if zone[0] == '-' else -shift
+    return moment.timestamp() * 1000, zone is not None
+
+
+def _category_positions(series: list[Series], categories: list[Any] | None) -> dict[str, int]:
+    """Where each category is on its axis. Without a list of them, a chart takes them in the order they appear."""
+    if categories:
+        names = [item.get('value') if isinstance(item, dict) else item for item in categories]
+        labels = [_label(name) for name in names]
+        # A name that is there twice does not tell where a point is, but the point's own position does.
+        return {label: index for index, label in enumerate(labels)} if len(set(labels)) == len(labels) else {}
+    found = dict.fromkeys(_label(x) for item in series for x in item.x or [] if x is not None)
+    return {label: index for index, label in enumerate(found)}
+
+
+def _in_category_range(series: Series, positions: dict[str, int], start: float, end: float) -> list[int]:
+    if series.x is None or not positions:
+        return [index for index in range(len(series.y)) if start <= index <= end]
+    # A row can also give its category by position.
+    places = [positions.get(_label(x), x) for x in series.x]
+    return [index for index, place in enumerate(places) if _is_number(place) and start <= place <= end]
+
+
+def _label(value: Any) -> str:
+    """The name of a category, where 1 and 1.0 are the same, as in the browser."""
+    return str(int(value) if isinstance(value, float) and value.is_integer() else value)
+
+
+def _keep(series: Series, indices: Iterable[int]) -> None:
     count = len(series.y)
     if not count:
         return
-    start_value, end_value = zoom.get('startValue'), zoom.get('endValue')
-    if axis_type == 'category' and isinstance(start_value, int) and isinstance(end_value, int):
-        first, last = start_value, end_value
-    elif (axis_type == 'value' and series.x is not None and _all_numbers(series.x)
-          and _is_number(start_value) and _is_number(end_value)):
-        kept = [index for index, x in enumerate(series.x) if start_value <= x <= end_value]
-        if kept:
-            first, last = kept[0], kept[-1]
-        else:
-            first, last = 0, -1
-    else:
-        # A time axis, or anything else: fall back on the percentage of the axis.
-        first = math.floor(zoom['start'] / 100 * (count - 1))
-        last = math.ceil(zoom['end'] / 100 * (count - 1))
-    _keep(series, first, last)
-
-
-def _keep(series: Series, first: int, last: int) -> None:
-    series.total_points = len(series.y)
-    first, last = max(first, 0), min(last, len(series.y) - 1)
-    series.y = series.y[first:last + 1]
+    kept = [index for index in indices if 0 <= index < count]
+    series.total_points = count
+    series.y = [series.y[index] for index in kept]
     if series.x is not None:
-        series.x = series.x[first:last + 1]
+        series.x = [series.x[index] for index in kept if index < len(series.x)]
 
 
 def _is_number(value: Any) -> bool:
@@ -229,7 +304,8 @@ def _is_number(value: Any) -> bool:
 
 
 def _all_numbers(values: list[Any]) -> bool:
-    return all(_is_number(value) for value in values)
+    """Whether a list holds only numbers, apart from points without a value."""
+    return all(value is None or _is_number(value) for value in values)
 
 
 def apply_plotly_state(snapshot: ElementSnapshot, state: dict, notes: list[str], traces: list[list[Series]]) -> None:
@@ -250,19 +326,31 @@ def apply_plotly_state(snapshot: ElementSnapshot, state: dict, notes: list[str],
         return
     low, high = window
     snapshot.state['zoom'] = f'x axis from {low} to {high}'
+    in_view = state.get('categories')
+    labels = {_label(item) for item in in_view} if isinstance(in_view, list) else None
+    numeric = _is_number(low) and _is_number(high)
+    positions: dict[str, int] | None = None
     for series in snapshot.series:
+        kept: Iterable[int]
         if series.x is None:
-            if _is_number(low) and _is_number(high):
-                _keep(series, math.ceil(low), math.floor(high))
-            continue
-        if _all_numbers(series.x) and _is_number(low) and _is_number(high):
-            kept = [index for index, x in enumerate(series.x) if low <= x <= high]
-        elif _is_number(low) and _is_number(high):
+            if not numeric:
+                continue
+            kept = range(math.ceil(low), math.floor(high) + 1)
+        elif labels is not None:
+            kept = [index for index, x in enumerate(series.x) if _label(x) in labels]
+        elif numeric and _all_numbers(series.x):
+            kept = [index for index, x in enumerate(series.x) if x is not None and low <= x <= high]
+        elif numeric:
             # Plotly gives category axes a numeric range by position.
-            kept = [index for index in range(len(series.x)) if low <= index <= high]
+            if positions is None:
+                positions = _category_positions(snapshot.series, None)
+            kept = _in_category_range(series, positions, low, high)
         else:
-            kept = [index for index, x in enumerate(series.x) if str(low) <= str(x) <= str(high)]
-        if kept:
-            _keep(series, kept[0], kept[-1])
-        else:
-            _keep(series, 0, -1)
+            first, last = _date_text(low), _date_text(high)
+            kept = [index for index, x in enumerate(series.x) if x is not None and first <= _date_text(x) <= last]
+        _keep(series, kept)
+
+
+def _date_text(value: Any) -> str:
+    """A date as Plotly writes it, with a space before the time, so that dates compare as text."""
+    return str(value).replace('T', ' ')

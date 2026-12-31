@@ -50,7 +50,7 @@ class Walker:
         self.notes: list[str] = []
         self.withheld = 0
         self.grids: list[tuple[Element, ElementSnapshot]] = []
-        self.echarts: list[tuple[Element, ElementSnapshot, str]] = []
+        self.echarts: list[tuple[Element, ElementSnapshot, str, list[Any] | None]] = []
         self.plotlies: list[tuple[Element, ElementSnapshot, list[list[Series]]]] = []
         self.reveals: list[tuple[ElementSnapshot, tuple[RevealStep, ...]]] = []
         """Snapshots off screen, with the steps that bring each on screen, outermost first."""
@@ -62,8 +62,9 @@ class Walker:
     def probe_grid(self, element: Element, snapshot: ElementSnapshot) -> None:
         self.grids.append((element, snapshot))
 
-    def probe_echart(self, element: Element, snapshot: ElementSnapshot, axis_type: str) -> None:
-        self.echarts.append((element, snapshot, axis_type))
+    def probe_echart(self, element: Element, snapshot: ElementSnapshot, axis_type: str,
+                     categories: list[Any] | None = None) -> None:
+        self.echarts.append((element, snapshot, axis_type, categories))
 
     def probe_plotly(self, element: Element, snapshot: ElementSnapshot, traces: list[list[Series]]) -> None:
         self.plotlies.append((element, snapshot, traces))

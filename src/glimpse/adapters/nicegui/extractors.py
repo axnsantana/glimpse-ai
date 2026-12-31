@@ -596,7 +596,7 @@ def echart(element: Element, walker: Any) -> ElementSnapshot | None:
         state['y_axis'] = y_axis['name']
     snapshot = _snapshot(element, walker, 'chart', label=str(title or ''), series=series, state=state,
                          readable=_any_readable(series))
-    walker.probe_echart(element, snapshot, axis_type)
+    walker.probe_echart(element, snapshot, axis_type, _plain(categories))
     return snapshot
 
 
