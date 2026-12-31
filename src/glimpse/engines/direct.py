@@ -8,6 +8,7 @@ format and transcript.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -34,6 +35,8 @@ from ..prompt import default_system_prompt, tool_result_block, user_turn
 from ..tokens import estimate_tokens, truncate_to_tokens
 from ..tools import Tool, ToolInputError
 
+log = logging.getLogger('glimpse')
+
 DEFAULT_ANTHROPIC_MODEL = 'claude-opus-5-5'
 DEFAULT_OPENAI_MODEL = 'gpt-5'
 DEFAULT_GEMINI_MODEL = 'gemini-flash-latest'
@@ -47,6 +50,8 @@ NO_MODEL_MESSAGE = ('No model is configured. Set ANTHROPIC_API_KEY or OPENAI_API
 
 MAX_TOOL_RESULT_TOKENS = 4000
 MIN_TOKENS_FOR_TOOLS = 200
+TOOLS_OFF_NOTE = ('\n\n[No more tool calls are possible for this question. Answer the user now, in text, from what you have. '
+                  'If something is missing, say what.]')
 
 
 @dataclass
@@ -381,11 +386,13 @@ async def tool_loop(provider: Provider, system: str, sent: list[Message], page: 
     for round_number in range(max_tool_rounds + 1):
         use_tools = round_number < max_tool_rounds and remaining > MIN_TOKENS_FOR_TOOLS
         result = RoundResult()
+        wrote = False
         if trace is None:
             async for event in conversation.next_round(use_tools=use_tools):
                 if isinstance(event, RoundResult):
                     result = event
                 else:
+                    wrote = wrote or isinstance(event, TextMessageContent | str)
                     yield event
         else:
             call = trace.model_span(model, parent=trace_parent, max_tokens=max_output_tokens, effort=effort)
@@ -400,6 +407,7 @@ async def tool_loop(provider: Provider, system: str, sent: list[Message], page: 
                     if isinstance(event, TextMessageContent | str):
                         first_chunk = first_chunk or time.monotonic()
                         text.append(event if isinstance(event, str) else event.delta)
+                        wrote = True
                     yield event
                 error_type = ''
             except Exception as error:
@@ -418,6 +426,10 @@ async def tool_loop(provider: Provider, system: str, sent: list[Message], page: 
             yield Custom('glimpse.notice', result.notice)
         # Some local models ignore tool_choice. A round without tools is the last round regardless.
         if not result.tool_calls or not use_tools:
+            if not wrote and round_number and not use_tools:
+                setting = 'max_tool_rounds=' if round_number == max_tool_rounds else 'budget='
+                log.warning('Glimpse: the model wrote no answer after its tools were turned off by %s. A higher value '
+                            'gives it more room.', setting)
             break
 
         outcomes: list[tuple[str, str, bool]] = []
@@ -453,6 +465,10 @@ async def tool_loop(provider: Provider, system: str, sent: list[Message], page: 
             yield ToolCallResult(call.id, content)
             yield tool_call_record(call.name, call.arguments, is_error)
         yield StepStarted('Thinking')
+        if round_number + 1 == max_tool_rounds or remaining <= MIN_TOKENS_FOR_TOOLS:
+            # Some models end the round with no text when they still want a tool, so tell them it is their last.
+            call_id, content, is_error = outcomes[-1]
+            outcomes[-1] = (call_id, content + TOOLS_OFF_NOTE, is_error)
         conversation.add_tool_results(outcomes)
         if images and send_images is not None:
             send_images(images)

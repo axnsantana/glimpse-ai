@@ -282,7 +282,7 @@ Capture, budget, approval cards, sanitizing, history and limits all sit outside 
 
 ### How the built-in engines work
 
-- **Direct** ([`direct.py`](../src/glimpse/engines/direct.py)) calls one model in a loop: send the request, run the tools it asks for, send the results, repeat. After 4 rounds, or when the budget runs out, it asks for an answer without tools. Each provider module (`_anthropic.py`, `_openai.py`, `_google.py`) only translates to that provider's wire format.
+- **Direct** ([`direct.py`](../src/glimpse/engines/direct.py)) calls one model in a loop: send the request, run the tools it asks for, send the results, repeat. After 4 rounds, or when the budget runs out, it turns the tools off, tells the model so, and asks for an answer from what it has. Each provider module (`_anthropic.py`, `_openai.py`, `_google.py`) only translates to that provider's wire format.
 - **Council** ([`council.py`](../src/glimpse/engines/council.py)) runs three direct engines: an actor drafts, a critic checks the draft against the page, and a mediator decides if they still disagree. It never gets actions.
 - **ADK** ([`adk.py`](../src/glimpse/engines/adk.py)) copies your agent for each question, adds the page tools and Glimpse's rules to every `LlmAgent` in the copy, and runs it in a fresh in-memory session.
 - **LangGraph** ([`langgraph.py`](../src/glimpse/engines/langgraph.py)) runs your compiled graph without its checkpointer. A compiled graph cannot be given new tools from outside, so the `LangGraphPage` middleware adds them to each model call.
